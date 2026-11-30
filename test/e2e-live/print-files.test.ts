@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { decode as decodeJpeg } from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
@@ -36,15 +35,19 @@ describe('owned print files and provider previews through the built CLI', () => 
       const deadline = Date.now() + 120_000;
       let preview = created;
       while (preview.status === 'pending' || preview.status === 'processing') {
-        if (Date.now() >= deadline) throw new Error(`Print preview ${preview.id} did not complete within two minutes.`);
+        const remaining = deadline - Date.now();
+        if (remaining <= 3000) throw new Error(`Print preview ${created.id} did not complete within two minutes.`);
         await new Promise(resolve => setTimeout(resolve, 3000));
-        preview = await jsonCommand<PrintPreview>(fixture.sellerHome, ['prints', 'mockups', 'get', '--id', preview.id]);
+        preview = await jsonCommand<PrintPreview>(
+          fixture.sellerHome, ['prints', 'mockups', 'get', '--id', created.id], Math.max(1, deadline - Date.now()),
+        );
       }
       expect(preview.status).toBe('completed');
       const result = preview.result;
       if (result === undefined) throw new Error('Completed preview returned no image.');
       expect(new URL(result.url).protocol).toBe('https:');
-      const response = await downloadMockup(preview.id, result.url);
+      const response = await fetch(result.url, { signal: AbortSignal.timeout(30_000) });
+      expect(response.ok, `Completed mockup ${preview.id} download returned HTTP ${response.status}.`).toBe(true);
       const contentType = response.headers.get('content-type')?.split(';')[0];
       expect(['image/jpeg', 'image/png']).toContain(contentType);
       const bytes = Buffer.from(await response.arrayBuffer());
@@ -55,42 +58,8 @@ describe('owned print files and provider previews through the built CLI', () => 
     } finally {
       await cleanupLiveFixture(fixture);
     }
-  }, 600_000);
+  }, 420_000);
 });
-
-async function downloadMockup(id: string, url: string): Promise<Response> {
-  const started = performance.now();
-  const deadline = started + 120_000;
-  let misses = 0;
-  let lastMissingMs = 0;
-
-  while (performance.now() < deadline) {
-    const remaining = Math.ceil(deadline - performance.now());
-    const response = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Math.min(remaining, 30_000))) });
-    if (response.ok) {
-      const elapsedMs = Math.round(performance.now() - started);
-      const lastMiss = misses ? `, last 404 at ${lastMissingMs} ms` : '';
-      console.info(`[live e2e] Mockup ${id} image available after ${elapsedMs} ms (${misses} BlobNotFound responses${lastMiss}).`);
-      return response;
-    }
-
-    const missingBlob = response.status === 404 && (
-      response.headers.get('x-ms-error-code') === 'BlobNotFound'
-      || /<Code>BlobNotFound<\/Code>/u.test(await response.text())
-    );
-    if (!response.bodyUsed) await response.body?.cancel();
-    if (!missingBlob) {
-      throw new Error(`Mockup ${id} image download returned HTTP ${response.status}.`);
-    }
-
-    misses++;
-    lastMissingMs = Math.round(performance.now() - started);
-    const waitMs = deadline - performance.now();
-    if (waitMs > 0) await delay(Math.min(3000, waitMs));
-  }
-
-  throw new Error(`Mockup ${id} image still returned BlobNotFound after two minutes (${misses} responses).`);
-}
 
 /** Retry only the API's explicit processing/creation lease response, never other conflicts or provider failures. */
 async function readyFileCommand<T>(home: string, args: string[]): Promise<T> {
