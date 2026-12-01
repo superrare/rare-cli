@@ -610,10 +610,9 @@ CLI amount strings use human-readable units; SDK checkout amounts use `bigint` b
 
 The live tests deploy Manifold ERC-1155 Creator contracts and mint editions
 through Manifold's Sepolia Edition extension. The NFT-only test verifies the
-one-copy limit and repeat purchases. Two mixed-order tests each buy a Manifold
-NFT and a print in one Cart transaction and verify Prodigi sandbox fulfillment.
-One uses open listings. The other sets `BOTH_REQUIRED` and checks that neither
-item can be quoted alone.
+one-copy limit and repeat purchases. The `BOTH_REQUIRED` test checks that
+neither a Manifold NFT nor a print can be quoted alone, then buys both in one
+Cart transaction and verifies Prodigi sandbox fulfillment.
 Use the live seller and buyer test wallets, a Sepolia `TEST_RPC_URL`, and a
 `RARE_API_BASE_URL` configured for sandbox fulfillment.
 
