@@ -63,20 +63,25 @@ describeLive('live Manifold ERC-1155 Cart listing', () => {
     });
   }, 900_000);
 
-  it.skipIf(!artifactPath)('requires the Manifold NFT and print in the same checkout', async () => {
+  it.skipIf(!artifactPath).each([
+    { name: 'open', bothRequired: false },
+    { name: 'BOTH_REQUIRED', bothRequired: true },
+  ])('settles a $name Manifold NFT and print checkout', async ({ bothRequired }) => {
     await withManifoldListing(undefined, async ({ live, nftListing, balance }) => {
       const print = await step('publish a sandbox print listing', () => publishSandboxPrint(live));
       try {
-        await jsonCommand(live.sellerHome, [
-          'cart', 'listing', 'set-bundle', '--chain', 'sepolia',
-          '--nft-listing-digest', nftListing, '--print-listing-digest', print.listingDigest,
-          '--mode', 'BOTH_REQUIRED',
-        ]);
-        await expect(jsonCommand(live.buyerHome, [...checkout, '--listing', nftListing, '--preview']))
-          .rejects.toThrow(/requires a print from the bundle/u);
-        await expect(jsonCommand(live.buyerHome, [
-          ...checkout, '--listing', print.listingDigest, '--shipping-input', print.shippingPath, '--preview',
-        ])).rejects.toThrow(/requires an NFT from the bundle/u);
+        if (bothRequired) {
+          await jsonCommand(live.sellerHome, [
+            'cart', 'listing', 'set-bundle', '--chain', 'sepolia',
+            '--nft-listing-digest', nftListing, '--print-listing-digest', print.listingDigest,
+            '--mode', 'BOTH_REQUIRED',
+          ]);
+          await expect(jsonCommand(live.buyerHome, [...checkout, '--listing', nftListing, '--preview']))
+            .rejects.toThrow(/requires a print from the bundle/u);
+          await expect(jsonCommand(live.buyerHome, [
+            ...checkout, '--listing', print.listingDigest, '--shipping-input', print.shippingPath, '--preview',
+          ])).rejects.toThrow(/requires an NFT from the bundle/u);
+        }
         const bundleCheckout = [...checkout, '--listing', nftListing, '--listing', print.listingDigest, '--shipping-input', print.shippingPath];
         const preview = await jsonCommand<{ preparation: CartCheckoutPreparation }>(live.buyerHome, [...bundleCheckout, '--preview']);
         expect(BigInt(preview.preparation.paymentAmount)).toBeLessThanOrEqual(parseEther('0.015'));

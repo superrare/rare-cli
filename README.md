@@ -610,8 +610,10 @@ CLI amount strings use human-readable units; SDK checkout amounts use `bigint` b
 
 The live tests deploy Manifold ERC-1155 Creator contracts and mint editions
 through Manifold's Sepolia Edition extension. The NFT-only test verifies the
-one-copy limit and repeat purchases. The mixed-order test buys a Manifold NFT
-and a print in one Cart transaction and verifies Prodigi sandbox fulfillment.
+one-copy limit and repeat purchases. Two mixed-order tests each buy a Manifold
+NFT and a print in one Cart transaction and verify Prodigi sandbox fulfillment.
+One uses open listings. The other sets `BOTH_REQUIRED` and checks that neither
+item can be quoted alone.
 Use the live seller and buyer test wallets, a Sepolia `TEST_RPC_URL`, and a
 `RARE_API_BASE_URL` configured for sandbox fulfillment.
 
@@ -620,9 +622,8 @@ fixture_dir=$(mktemp -d)
 npm pack @manifoldxyz/creator-core-solidity@3.0.0 --pack-destination "$fixture_dir"
 tar -xzf "$fixture_dir/manifoldxyz-creator-core-solidity-3.0.0.tgz" \
   -C "$fixture_dir" package/build/contracts/ERC1155Creator.json
-npm run build
 MANIFOLD_ERC1155_CREATOR_ARTIFACT="$fixture_dir/package/build/contracts/ERC1155Creator.json" \
-  npx vitest run test/e2e-live/cart-manifold.test.ts
+  npm run test:manifold:e2e
 ```
 
 If Rare API needs the collection indexed, import the printed contract address
