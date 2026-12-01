@@ -125,6 +125,7 @@ function cartListingCreateCommand(): Command {
           settlementCurrency: currency.address,
           unitPrice,
           quantity: listing.quantity,
+          ...(listing.maxQuantityPerCheckout === undefined ? {} : { maxQuantityPerCheckout: listing.maxQuantityPerCheckout }),
           ...(listing.fulfillmentKind === undefined ? {} : { fulfillmentKind: listing.fulfillmentKind }),
           ...(listing.paymentRecipient === undefined ? {} : { paymentRecipient: listing.paymentRecipient }),
           ...(listing.splits === undefined ? {} : { splits: listing.splits }),
