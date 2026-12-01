@@ -593,10 +593,12 @@ CLI amount strings use human-readable units; SDK checkout amounts use `bigint` b
 
 #### Test a Manifold edition on Sepolia
 
-The live test deploys a Manifold ERC-1155 Creator, mints the edition through
-Manifold's Sepolia Edition extension, and checks the listing limit through the
-CLI. Use the usual live seller and buyer wallets, a Sepolia `TEST_RPC_URL`, and
-a test `RARE_API_BASE_URL`.
+The live tests deploy Manifold ERC-1155 Creator contracts and mint editions
+through Manifold's Sepolia Edition extension. The NFT-only test verifies the
+one-copy limit and repeat purchases. The mixed-order test buys a Manifold NFT
+and a print in one Cart transaction and verifies Prodigi sandbox fulfillment.
+Use the live seller and buyer test wallets, a Sepolia `TEST_RPC_URL`, and a
+`RARE_API_BASE_URL` configured for sandbox fulfillment.
 
 ```bash
 fixture_dir=$(mktemp -d)
@@ -610,8 +612,8 @@ MANIFOLD_ERC1155_CREATOR_ARTIFACT="$fixture_dir/package/build/contracts/ERC1155C
 
 If Rare API needs the collection indexed, import the printed contract address
 through the storefront with the seller account. Set
-`MANIFOLD_ERC1155_FIXTURE_ADDRESS` to resume with that contract, token ID 1, and
-the original seller wallet. The fixture must still have all five copies.
+`MANIFOLD_ERC1155_FIXTURE_ADDRESS` to reuse that contract in the NFT-only test
+with token ID 1 and the original seller wallet. The fixture must still have all five copies.
 
 ### Print drafts
 
