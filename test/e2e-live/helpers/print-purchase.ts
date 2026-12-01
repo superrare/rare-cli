@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import type { CartCheckoutPreparation, CartCheckoutReceipt, EligibilityClaim, EligibilityRule, PrintOption, PublicPrintDrop } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartCheckoutReceipt, CartListingCompanion, EligibilityClaim, EligibilityRule, PrintOption, PublicPrintDrop } from '@rareprotocol/rare-sdk';
 import { erc20Abi, erc721Abi, erc1155Abi, getAddress, isHex, parseEventLogs, parseEther, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
 import { cartAbi, getCartAddress, rareErc1155Abi, resolveCurrency } from '@rareprotocol/rare-sdk/contracts';
 import { deployErc721Collection, mintToken } from './live-erc721.js';
@@ -15,7 +15,11 @@ import { verifyPrivateCartOrder, waitForSubmittedPrintOrder } from './cart-order
 import { verifyCartPurchaseNotifications } from './cart-notifications.js';
 import { cleanupLiveFixture, createCartLiveFixture, E2E_TOKEN_URI, jsonCommand } from './live-harness.js';
 
-export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'claim' | 'two-copy' | 'can-opener', ethListingPayment?: 'eth' | 'usdc'): Promise<void> {
+export async function purchasePrintJourney(
+  journey: 'print-only' | 'mixed' | 'claim' | 'two-copy' | 'can-opener' | 'edition-transfer' | 'edition-holder',
+  ethListingPayment?: 'eth' | 'usdc',
+  companionMode?: CartListingCompanion['mode'],
+): Promise<void> {
     const ethListingPrice = '0.00005';
     const maximumPayment = ethListingPayment === 'eth' ? parseEther('0.015') : parseUnits(journey === 'two-copy' ? '50' : '25', 6);
     const fixture = await createCartLiveFixture({ buyer: true,
@@ -38,23 +42,26 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
       const buyerHome = fixture.buyerHome;
       const creator = createCreatorVariantClient(fixture);
       const isCanOpener = journey === 'can-opener';
-      const includesNft = journey === 'mixed' || isCanOpener;
-      const source = !includesNft && journey !== 'claim' ? undefined : await (async (): Promise<{ contract: Address; tokenId: string; sku: Hex; listingDigest: Hex; productId: string }> => {
-        const token = isCanOpener ? await createCanOpenerEdition(fixture) : await (async (): Promise<{ contract: Address; tokenId: string }> => {
+      const isEditionHolder = journey === 'edition-holder';
+      const isEdition = isCanOpener || journey === 'edition-transfer' || isEditionHolder;
+      const includesNft = journey === 'mixed' || isCanOpener || journey === 'edition-transfer';
+      const source = !includesNft && journey !== 'claim' && !isEditionHolder ? undefined : await (async (): Promise<{ contract: Address; tokenId: string; sku: Hex; listingDigest?: Hex; productId: string }> => {
+        const token = isEdition ? await createEdition(fixture, isCanOpener, isEditionHolder ? fixture.buyerAddress : undefined) : await (async (): Promise<{ contract: Address; tokenId: string }> => {
           const collection = await deployErc721Collection(fixture, '1');
           return mintToken(fixture, collection.contract);
         })();
         const product = await creator.cart.catalog.products.create({ metadata: { title: `NFT and print ${randomUUID()}` } });
         productId = product.id;
         const configured = await creator.cart.catalog.variants.add(product.id, { variants: [{ metadata: {
-          type: isCanOpener ? 'ERC1155' : 'ERC721', chainId: String(fixture.chainId), tokenContract: token.contract, tokenId: token.tokenId,
+          type: isEdition ? 'ERC1155' : 'ERC721', chainId: String(fixture.chainId), tokenContract: token.contract, tokenId: token.tokenId,
         } }] });
         const variant = configured.variants[0];
         if (!variant) throw new Error('NFT variant was not created.');
+        if (isEditionHolder) return { ...token, sku: variant.sku, productId: product.id };
         const terms = join(fixture.tempDir, 'nft-listing.json');
         await writeFile(terms, JSON.stringify({ deadline: String(Math.floor(Date.now() / 1000) + 3600),
-          listings: [{ sku: variant.sku, settlementCurrency: 'usdc', unitPrice: '1', quantity: '1',
-            fulfillmentKind: isCanOpener ? 'ERC1155_MINT_TO' : 'ERC721_TRANSFER' }] }));
+          listings: [{ sku: variant.sku, settlementCurrency: 'usdc', unitPrice: '1', quantity: journey === 'edition-transfer' ? '2' : '1',
+            fulfillmentKind: isCanOpener ? 'ERC1155_MINT_TO' : isEdition ? 'ERC1155_TRANSFER' : 'ERC721_TRANSFER' }] }));
         const published = await jsonCommand<{ listingDigests: Hex[] }>(fixture.sellerHome, ['cart', 'listing', 'create', '--input', terms, '--chain', fixture.chain, '--yes']);
         const digest = published.listingDigests[0];
         if (!digest) throw new Error('NFT Listing was not published.');
@@ -83,9 +90,9 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
         const grouped = await creator.cart.catalog.products.get(source.productId);
         expect(grouped.variants.map(variant => variant.sku).sort()).toEqual([source.sku, option.sku].sort());
       }
-      if (journey === 'claim' && source) {
+      if ((journey === 'claim' || isEditionHolder) && source) {
         const file = join(fixture.tempDir, 'eligibility.json');
-        await writeFile(file, JSON.stringify({ definition: { kind: 'PRIMARY_SALE',
+        await writeFile(file, JSON.stringify({ definition: { kind: isEditionHolder ? 'CURRENT_HOLDER' : 'PRIMARY_SALE',
           source: { chainId: String(fixture.chainId), tokenContract: source.contract, tokenIds: [source.tokenId] }, targets: [{ sku: option.sku }] } }));
         const rule = await jsonCommand<EligibilityRule>(fixture.sellerHome, ['cart', 'purchase-eligibility', 'rules', 'create', '--input', file]);
         ruleId = rule.id;
@@ -94,7 +101,7 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
       const splits = [{ recipient: fixture.sellerAddress, basisPoints: 7000 }, { recipient: collaborator, basisPoints: 3000 }];
       const terms = join(fixture.tempDir, 'listing.json');
       await writeFile(terms, JSON.stringify({ optionId: option.id, seller: fixture.sellerAddress,
-        listingSalt: `0x${randomBytes(32).toString('hex')}`, deadline: String(Math.floor(Date.now() / 1000) + 3600), availableQuantity: '2', maxQuantityPerCheckout: journey === 'two-copy' ? '2' : '1', splits, ...(ruleId ? { eligibilityRuleId: ruleId } : {}) }));
+        listingSalt: `0x${randomBytes(32).toString('hex')}`, deadline: String(Math.floor(Date.now() / 1000) + 3600), availableQuantity: '2', maxQuantityPerCheckout: journey === 'two-copy' || journey === 'edition-transfer' ? '2' : '1', splits, ...(ruleId ? { eligibilityRuleId: ruleId } : {}) }));
       const published = await jsonCommand<{ signedArtifact: { entries: { listingDigest: Hex }[] } }>(fixture.sellerHome, ['prints', 'listing', 'publish', '--input', terms, '--chain', fixture.chain, '--yes']);
       const entry = published.signedArtifact.entries[0];
       if (!entry) throw new Error('Print publication returned no Listing.');
@@ -114,8 +121,44 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
       const printInput = join(fixture.tempDir, 'print-selection.json');
       await writeFile(printInput, JSON.stringify({ items: [printItem] }));
       const printCheckout = ['cart', 'checkout', '--input', printInput, '--payment-currency', 'usdc', '--shipping-input', shipping, '--chain', fixture.chain];
+      if (companionMode !== undefined) {
+        if (source?.listingDigest === undefined) throw new Error('Companion test has no NFT listing.');
+        const companion = await jsonCommand<CartListingCompanion>(fixture.sellerHome, [
+          'cart', 'listing', 'set-companion', '--chain', fixture.chain,
+          '--nft-listing-digest', source.listingDigest, '--print-listing-digest', entry.listingDigest,
+          '--mode', companionMode,
+        ]);
+        expect(companion).toEqual({ nftListingDigest: source.listingDigest, printListingDigest: entry.listingDigest, mode: companionMode });
+        await expect(creator.cart.listing.get(entry.listingDigest)).resolves.toMatchObject({ companion });
+        await expect(creator.cart.listing.get(source.listingDigest)).resolves.toMatchObject({ companion });
+        await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the companion listing/u);
+
+        const nftCheckout = ['cart', 'checkout', '--listing', source.listingDigest,
+          '--payment-currency', 'usdc', '--chain', fixture.chain, '--preview'];
+        if (companionMode === 'BOTH_REQUIRED') {
+          await expect(jsonCommand(buyerHome, nftCheckout)).rejects.toThrow(/requires a print from the companion listing/u);
+        } else {
+          await expect(jsonCommand(buyerHome, nftCheckout)).resolves.toHaveProperty('quote');
+        }
+
+        if (journey === 'edition-transfer') {
+          await writeFile(printInput, JSON.stringify({ items: [
+            { kind: 'listing', listingDigest: source.listingDigest, quantity: '1' },
+            { ...printItem, quantity: '2' },
+          ] }));
+          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the companion listing/u);
+          await writeFile(printInput, JSON.stringify({ items: [
+            { kind: 'listing', listingDigest: source.listingDigest, quantity: '2' },
+            printItem,
+          ] }));
+          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires a print from the companion listing/u);
+        }
+      }
       const claims = (): Promise<EligibilityClaim[]> => jsonCommand<{ data: EligibilityClaim[] }>(buyerHome, ['cart', 'purchase-eligibility', 'claims', 'list', '--rule-id', ruleId ?? '', '--per-page', '100']).then(page => page.data);
-      if (journey === 'claim' && source) {
+      if (isEditionHolder) {
+        await expect.poll(claims, { timeout: 180_000, interval: 2_000 }).toMatchObject([{ status: 'AVAILABLE' }]);
+      }
+      if (journey === 'claim' && source?.listingDigest !== undefined) {
         expect(await claims()).toEqual([]);
         await expect(jsonCommand(buyerHome, [...printCheckout, '--authorize-only', '--yes'])).rejects.toThrow(/Status: 409/u);
         const nftCheckout = ['cart', 'checkout', '--listing', source.listingDigest, '--payment-currency', 'usdc', '--chain', fixture.chain];
@@ -126,7 +169,7 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
       }
       const checkoutInput = join(fixture.tempDir, 'selected-cart.json');
       await writeFile(checkoutInput, JSON.stringify({ items: [
-        ...(includesNft && source ? [{ kind: 'listing', listingDigest: source.listingDigest, quantity: '1' }] : []), printItem,
+        ...(includesNft && source?.listingDigest !== undefined ? [{ kind: 'listing', listingDigest: source.listingDigest, quantity: '1' }] : []), printItem,
       ] }));
       const checkout = ['cart', 'checkout', '--input', checkoutInput, '--payment-currency', ethListingPayment ?? 'usdc', '--shipping-input', shipping, '--chain', fixture.chain];
       const preview = await jsonCommand<{ preparation: CartCheckoutPreparation }>(buyerHome, [...checkout, '--preview']);
@@ -197,8 +240,14 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
         await expect(fixture.publicClient.readContract({ address: source.contract, abi: rareErc1155Abi,
           functionName: 'balanceOf', args: [fixture.buyerAddress, BigInt(source.tokenId)] })).resolves.toBe(1n);
       }
-      if (source && !isCanOpener) expect(await fixture.publicClient.readContract({ address: source.contract, abi: erc721Abi, functionName: 'ownerOf', args: [BigInt(source.tokenId)] })).toBe(getAddress(fixture.buyerAddress ?? ''));
-      if (journey === 'claim') {
+      if (source && journey === 'edition-transfer') {
+        expect(indexed.lines.find(line => line.listingDigest === source.listingDigest))
+          .toMatchObject({ sku: source.sku, fulfillmentKind: 3, quantity: '1' });
+        await expect(fixture.publicClient.readContract({ address: source.contract, abi: rareErc1155Abi,
+          functionName: 'balanceOf', args: [fixture.buyerAddress, BigInt(source.tokenId)] })).resolves.toBe(1n);
+      }
+      if (source && !isEdition) expect(await fixture.publicClient.readContract({ address: source.contract, abi: erc721Abi, functionName: 'ownerOf', args: [BigInt(source.tokenId)] })).toBe(getAddress(fixture.buyerAddress ?? ''));
+      if (journey === 'claim' || isEditionHolder) {
         await expect.poll(claims, { timeout: 180_000, interval: 2_000 }).toMatchObject([{ status: 'CONSUMED' }]);
         expect(await claims()).toHaveLength(1);
         await expect(jsonCommand(buyerHome, [...printCheckout, '--authorize-only', '--yes'])).rejects.toThrow(/Status: 409/u);
@@ -224,18 +273,23 @@ export async function purchasePrintJourney(journey: 'print-only' | 'mixed' | 'cl
     }
 }
 
-async function createCanOpenerEdition(fixture: Awaited<ReturnType<typeof createCartLiveFixture>>): Promise<{ contract: Address; tokenId: string }> {
+async function createEdition(
+  fixture: Awaited<ReturnType<typeof createCartLiveFixture>>,
+  canMint: boolean,
+  initialHolder?: Address,
+): Promise<{ contract: Address; tokenId: string }> {
   const { contract } = await jsonCommand<{ contract: Address }>(fixture.sellerHome, [
-    'collection', 'deploy', 'erc1155', `Can Opener ${randomUUID()}`, 'OPENER', '--base-uri', E2E_TOKEN_URI, '--chain', fixture.chain,
+    'collection', 'deploy', 'erc1155', `Cart Edition ${randomUUID()}`, 'EDITION', '--base-uri', E2E_TOKEN_URI, '--chain', fixture.chain,
   ], 240_000);
   const { tokenId } = await jsonCommand<{ tokenId: string }>(fixture.sellerHome, [
     'collection', 'erc1155', 'create-token', '--contract', contract, '--max-supply', '10', '--token-uri', E2E_TOKEN_URI,
     '--chain', fixture.chain,
   ], 240_000);
   await jsonCommand(fixture.sellerHome, [
-    'collection', 'erc1155', 'mint', '--contract', contract, '--token-id', tokenId, '--quantity', '1', '--chain', fixture.chain,
+    'collection', 'erc1155', 'mint', '--contract', contract, '--token-id', tokenId, '--quantity', canMint || initialHolder ? '1' : '2',
+    ...(initialHolder === undefined ? [] : ['--to', initialHolder]), '--chain', fixture.chain,
   ], 240_000);
-  await jsonCommand(fixture.sellerHome, [
+  if (canMint) await jsonCommand(fixture.sellerHome, [
     'collection', 'erc1155', 'minter', 'set', '--contract', contract, '--minter', getCartAddress(fixture.chain),
     '--approved', 'true', '--chain', fixture.chain,
   ], 240_000);

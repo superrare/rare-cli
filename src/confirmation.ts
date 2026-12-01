@@ -10,6 +10,7 @@ const confirmationRequiredCommands = new Set([
   'rare swap swap',
   'rare swap tokens',
   'rare cart listing create',
+  'rare cart listing set-companion',
   'rare cart listing cancel',
   'rare cart listing cancel-root',
   'rare cart listing invalidate-nonce',
