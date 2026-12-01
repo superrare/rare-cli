@@ -1,11 +1,12 @@
 import { ordersCommand } from './orders.js';
 import { readFile, writeFile } from 'node:fs/promises';
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { purchaseEligibilityCommand } from './eligibility.js';
 import { cartCatalogCommand } from './cart-catalog.js';
+import { createHostedCartCheckout } from './cart-hosted-card.js';
 import { formatUnits, type Address } from 'viem';
 import { createRareClient } from '@rareprotocol/rare-sdk/client';
-import type { CartCheckoutPreparation, CartListingPreparation, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
 import { hashCartListingRoot } from '@rareprotocol/rare-sdk/utils';
 import { cartFulfillmentKinds } from '@rareprotocol/rare-sdk';
 import { getActiveChain } from '../config.js';
@@ -81,6 +82,7 @@ function cartListingCommand(): Command {
   const command = new Command('listing');
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
+  command.addCommand(cartListingSetBundleCommand());
   command.addCommand(cartListingCancelCommand());
   command.addCommand(cartListingCancelRootCommand());
   command.addCommand(cartListingInvalidateNonceCommand());
@@ -151,7 +153,7 @@ function cartListingCreateCommand(): Command {
       }
 
       log(`Publishing ${preparation.artifact.entries.length} Cart listing(s) on ${chain}...`);
-      const publish = async () =>
+      const publish = async (): Promise<CartListingPublishResult> =>
         rare.cart.listing.publish({ preparation, autoApprove: opts.yes === true });
       const result = await runWithNftApprovalConsent({
         commandName: 'rare cart listing create',
@@ -182,6 +184,32 @@ function cartListingCreateCommand(): Command {
       );
     });
   return command;
+}
+
+function cartListingSetBundleCommand(): Command {
+  type Options = ChainOptions & AccountCommandOptions & {
+    nftListingDigest: string;
+    printListingDigest: string;
+    mode: CartListingBundle['mode'];
+  };
+  return addChainOptions(accountCommand('set-bundle'))
+    .description('Require an NFT for each print in the same checkout')
+    .requiredOption('--nft-listing-digest <bytes32>', 'published NFT listing digest')
+    .requiredOption('--print-listing-digest <bytes32>', 'published print listing digest')
+    .option('--yes', 'confirm the permanent bundle')
+    .addOption(new Option('--mode <mode>', 'require the NFT for each print, or require both together')
+      .choices(['PRINT_REQUIRES_NFT', 'BOTH_REQUIRED']).makeOptionMandatory())
+    .action(async (options: Options): Promise<void> => {
+      const nftListingDigest = unwrapCartCliResult(parseCartBytes32(options.nftListingDigest, '--nft-listing-digest'));
+      const printListingDigest = unwrapCartCliResult(parseCartBytes32(options.printListingDigest, '--print-listing-digest'));
+      const chain = getActiveChain(options.chain, options.chainId);
+      const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
+        sessionStore: createAuthStore(storageOptions(options)) });
+      const bundle = await rare.cart.listing.setBundle({ nftListingDigest, printListingDigest, mode: options.mode });
+      output(bundle, () => {
+        console.log(`Linked NFT ${bundle.nftListingDigest} and print ${bundle.printListingDigest} (${bundle.mode}).`);
+      });
+    });
 }
 
 function cartListingCancelCommand(): Command {
@@ -318,12 +346,9 @@ function cartCheckoutCommand(swap = false): Command {
 
       log(`Purchasing ${intent.items.length} Cart item(s) on ${chain}...`);
       const quote = await rare.cart.checkout.quote(intent);
-      const purchase = async (autoApprove: boolean): Promise<Extract<CartPaymentStart, { method: 'wallet' }>> => {
-        const result = await rare.cart.checkout.pay({ quote, method: 'wallet', autoApprove,
+      const purchase = async (autoApprove: boolean): Promise<CartPaymentStart> =>
+        rare.cart.checkout.pay({ quote, method: 'wallet', autoApprove,
           onAttempt: attemptId => { log(`Checkout attempt: ${attemptId}`); } });
-        if (result.method !== 'wallet') throw new Error('Expected a wallet payment.');
-        return result;
-      };
       const payment = await runWithPaymentApprovalConsent({
         commandName: swap ? 'rare cart swap' : 'rare cart checkout',
         approvalMessage: 'ERC20 approval is required before purchasing this Cart checkout.',
@@ -386,17 +411,21 @@ function cartCardCommand(): Command {
       const recipient = unwrapCartCliResult(parseCartAddress(options.recipient, '--recipient'));
       if (recipient === undefined) throw new Error('--recipient is required.');
       const items = unwrapCartCliResult(parseCartListingSelections(options.listing)).map(selection => ({ ...selection, recipient }));
-      const attemptId = options.idempotencyKey === undefined ? undefined : parseCommerceUuid(options.idempotencyKey);
+      const requestedAttemptId = options.idempotencyKey === undefined ? undefined : parseCommerceUuid(options.idempotencyKey);
       const delivery = await readDelivery(options.shippingInput, options.savedAddressId);
       const chain = getActiveChain(options.chain, options.chainId);
-      const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
-        sessionStore: createAuthStore(storageOptions(options)), account: recipient });
+      const storage = storageOptions(options);
+      const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: storage.apiBaseUrl,
+        sessionStore: createAuthStore(storage), account: recipient });
       const paymentCurrency = await rare.currency.resolveDecimals('usdc');
-      const quote = await rare.cart.checkout.quote({ paymentCurrency: paymentCurrency.address, items, ...(delivery === undefined ? {} : { delivery }) });
-      const result = await rare.cart.checkout.pay({ method: 'card', quote, email: options.email, attemptId,
-        onAttempt: id => { log(`Checkout attempt: ${id}`); } });
-      if (result.method !== 'card') throw new Error('Expected a card payment session.');
-      outputJson({ ...result.session, attemptId: result.attemptId });
+      const preparation = await rare.cart.checkout.prepare({ paymentCurrency: paymentCurrency.address, items,
+        ...(delivery === undefined ? {} : { delivery }) });
+      const attemptId = requestedAttemptId ?? preparation.idempotencyKey ?? preparation.preparationReference;
+      log(`Checkout attempt: ${attemptId}`);
+      const session = await createHostedCartCheckout({
+        auth: rare.auth, apiBaseUrl: storage.apiBaseUrl, preparation, email: options.email, attemptId,
+      });
+      outputJson({ ...session, attemptId });
     });
 }
 

@@ -3,7 +3,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { CartCardCheckout, CartOrder, EligibilityRule } from '@rareprotocol/rare-sdk';
+import type { CartOrder, EligibilityRule } from '@rareprotocol/rare-sdk';
+import type { CartHostedCheckout } from '../../src/commands/cart-hosted-card.js';
 import type { Address, Hex } from 'viem';
 import { cleanupLiveFixture, createCartLiveFixture, E2E_TOKEN_URI, jsonCommand } from './helpers/live-harness.js';
 import { deployErc721Collection, mintToken } from './helpers/live-erc721.js';
@@ -101,7 +102,7 @@ describe('print tooling through the built CLI and deployed Rare API', () => {
           expect(checkout.preparedPurchase.executePurchase.platformSignature).not.toBe('0x');
           const existingOrderId = checkout.preparedPurchase.executePurchase.order.orderId;
           const existingOrder = await jsonCommand<CartOrder>(fixture.sellerHome, ['cart', 'orders', 'get', '--id', existingOrderId]);
-          const card = await jsonCommand<CartCardCheckout>(fixture.sellerHome, [
+          const card = await jsonCommand<CartHostedCheckout>(fixture.sellerHome, [
             'cart', 'card', '--listing', listing.listingDigest, '--recipient', fixture.sellerAddress,
             '--email', 'cli-test@example.com',
             '--idempotency-key', randomUUID(), '--saved-address-id', addressId, '--chain', fixture.chain,

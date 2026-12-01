@@ -13,4 +13,16 @@ describe('Cart payment through Prodigi sandbox fulfillment', () => {
   it('mints a Can Opener edition and sends the generic print to Prodigi from one Cart payment', async () => {
     await purchasePrintJourney('can-opener');
   }, 600_000);
+
+  it.each(['mixed', 'edition-transfer'] as const)('requires both NFT and print for %s', async journey => {
+    await purchasePrintJourney(journey, undefined, 'BOTH_REQUIRED');
+  }, 600_000);
+
+  it('lets collectors mint an ERC-1155 alone or add a print to the same checkout', async () => {
+    await purchasePrintJourney('can-opener', undefined, 'PRINT_REQUIRES_NFT');
+  }, 600_000);
+
+  it('ships a print to a collector who already holds the ERC-1155', async () => {
+    await purchasePrintJourney('edition-holder');
+  }, 600_000);
 });
