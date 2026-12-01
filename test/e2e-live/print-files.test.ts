@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { decode as decodeJpeg } from 'jpeg-js';
+import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { parseJsonStdout, runCli } from '../helpers/cli.js';
@@ -9,7 +11,7 @@ import { downloadTestImage } from './helpers/test-image.js';
 type PrintPreview = {
   id: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
-  result?: { url: string; widthPx: number; heightPx: number };
+  result?: { url: string; widthPx?: number; heightPx?: number };
 };
 
 describe('owned print files and provider previews through the built CLI', () => {
@@ -33,20 +35,26 @@ describe('owned print files and provider previews through the built CLI', () => 
       const deadline = Date.now() + 120_000;
       let preview = created;
       while (preview.status === 'pending' || preview.status === 'processing') {
-        if (Date.now() >= deadline) throw new Error(`Print preview ${preview.id} did not complete within two minutes.`);
+        const remaining = deadline - Date.now();
+        if (remaining <= 3000) throw new Error(`Print preview ${created.id} did not complete within two minutes.`);
         await new Promise(resolve => setTimeout(resolve, 3000));
-        preview = await jsonCommand<PrintPreview>(fixture.sellerHome, ['prints', 'mockups', 'get', '--id', preview.id]);
+        preview = await jsonCommand<PrintPreview>(
+          fixture.sellerHome, ['prints', 'mockups', 'get', '--id', created.id], Math.max(1, deadline - Date.now()),
+        );
       }
       expect(preview.status).toBe('completed');
       const result = preview.result;
       if (result === undefined) throw new Error('Completed preview returned no image.');
-      expect(result.widthPx).toBeGreaterThan(0);
-      expect(result.heightPx).toBeGreaterThan(0);
       expect(new URL(result.url).protocol).toBe('https:');
       const response = await fetch(result.url, { signal: AbortSignal.timeout(30_000) });
-      expect(response.ok).toBe(true);
-      expect(response.headers.get('content-type')).toMatch(/^image\//u);
-      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100);
+      expect(response.ok, `Completed mockup ${preview.id} download returned HTTP ${response.status}.`).toBe(true);
+      const contentType = response.headers.get('content-type')?.split(';')[0];
+      expect(['image/jpeg', 'image/png']).toContain(contentType);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const { width, height, data } = contentType === 'image/png' ? PNG.sync.read(bytes) : decodeJpeg(bytes);
+      expect(width).toBeGreaterThan(0);
+      expect(height).toBeGreaterThan(0);
+      expect(data.byteLength).toBe(width * height * 4);
     } finally {
       await cleanupLiveFixture(fixture);
     }
