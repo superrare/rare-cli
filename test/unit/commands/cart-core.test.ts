@@ -33,6 +33,21 @@ describe('Cart CLI input planning', () => {
     });
   });
 
+  it.each(['0', '-1', '1.5', 1, null, (2n ** 256n).toString()])(
+    'rejects invalid per-checkout limits: %j',
+    maxQuantityPerCheckout => {
+      const result = parseCartListingFile(JSON.stringify({
+        deadline: '2030-01-01T00:00:00.000Z',
+        listings: [{ sku, settlementCurrency: 'usdc', unitPrice: '12.50', maxQuantityPerCheckout }],
+      }));
+
+      expect(result).toMatchObject({
+        isValid: false,
+        issues: [expect.stringContaining('listings[0].maxQuantityPerCheckout')],
+      });
+    },
+  );
+
   it('preserves per-listing basis-point splits without applying marketplace percentage conventions', () => {
     const splits = [
       { recipient: '0x0000000000000000000000000000000000000001', basisPoints: 6667 },

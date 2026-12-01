@@ -522,13 +522,16 @@ Cart commands publish API-backed listing roots and purchase listings, token swap
       "settlementCurrency": "usdc",
       "unitPrice": "25",
       "quantity": "2",
+      "maxQuantityPerCheckout": "1",
       "paymentRecipient": "0x...seller"
     }
   ]
 }
 ```
 
-`quantity` defaults to `"1"`, and `paymentRecipient` defaults to the seller. Amounts and quantities are strings so they remain exact. Named currencies (`eth`, `usdc`, and `rare`) and ERC-20 addresses are supported. Each listing can include `splits: [{"recipient": "0x...", "basisPoints": 7000}, {"recipient": "0x...", "basisPoints": 3000}]`. Omit splits or use `[]` for a single recipient. Nonempty schedules allow at most 16 unique nonzero recipients, must total 10,000 basis points, and must start with `paymentRecipient`. The seller signs each listing's schedule. Secondary shares round down per merchandise line; the first recipient receives the remainder. Fees and currency-swap outputs do not inherit these splits.
+Set `quantity` to the total stock for a listing. Set the optional
+`maxQuantityPerCheckout` to `"1"` to limit each checkout to one copy of that
+listing. `quantity` defaults to `"1"`, and `paymentRecipient` defaults to the seller. Amounts and quantities are strings so they remain exact. Named currencies (`eth`, `usdc`, and `rare`) and ERC-20 addresses are supported. Each listing can include `splits: [{"recipient": "0x...", "basisPoints": 7000}, {"recipient": "0x...", "basisPoints": 3000}]`. Omit splits or use `[]` for a single recipient. Nonempty schedules allow at most 16 unique nonzero recipients, must total 10,000 basis points, and must start with `paymentRecipient`. The seller signs each listing's schedule. Secondary shares round down per merchandise line; the first recipient receives the remainder. Fees and currency-swap outputs do not inherit these splits.
 
 ```bash
 # Inspect the root, listing digests, and required NFT approvals without writing
@@ -587,6 +590,30 @@ The API currently supports ETH, USDC, and RARE as checkout currencies. An ERC-20
 CLI amount strings use human-readable units; SDK checkout amounts use `bigint` base units.
 
 `--preview` returns the Rare API quote and SDK preparation without signing, approving, publishing, or submitting a transaction. Before purchase, the SDK verifies the API bundle against the requested items, payment currency, recipients, chain, and connected payer. Routing, proofs, authorization, order construction, and platform signing remain internal to the Rare API and SDK.
+
+#### Test a Manifold edition on Sepolia
+
+The live tests deploy Manifold ERC-1155 Creator contracts and mint editions
+through Manifold's Sepolia Edition extension. The NFT-only test verifies the
+one-copy limit and repeat purchases. The mixed-order test buys a Manifold NFT
+and a print in one Cart transaction and verifies Prodigi sandbox fulfillment.
+Use the live seller and buyer test wallets, a Sepolia `TEST_RPC_URL`, and a
+`RARE_API_BASE_URL` configured for sandbox fulfillment.
+
+```bash
+fixture_dir=$(mktemp -d)
+npm pack @manifoldxyz/creator-core-solidity@3.0.0 --pack-destination "$fixture_dir"
+tar -xzf "$fixture_dir/manifoldxyz-creator-core-solidity-3.0.0.tgz" \
+  -C "$fixture_dir" package/build/contracts/ERC1155Creator.json
+npm run build
+MANIFOLD_ERC1155_CREATOR_ARTIFACT="$fixture_dir/package/build/contracts/ERC1155Creator.json" \
+  npx vitest run test/e2e-live/cart-manifold.test.ts
+```
+
+If Rare API needs the collection indexed, import the printed contract address
+through the storefront with the seller account. Set
+`MANIFOLD_ERC1155_FIXTURE_ADDRESS` to reuse that contract in the NFT-only test
+with token ID 1 and the original seller wallet. The fixture must still have all five copies.
 
 ### Print drafts
 

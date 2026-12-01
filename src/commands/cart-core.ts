@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cartFulfillmentKinds, type CartSellerFulfillmentKind, type CartSplit } from '@rareprotocol/rare-sdk';
-import { getAddress, isAddress, isAddressEqual, isHex, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
+import { getAddress, isAddress, isAddressEqual, isHex, maxUint256, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
 
 export type CartCliResult<T> =
   | { isValid: true; value: T }
@@ -15,6 +15,7 @@ export type CartListingFile = {
     settlementCurrency: CartCliCurrency;
     unitPrice: string;
     quantity: bigint;
+    maxQuantityPerCheckout?: bigint;
     fulfillmentKind?: CartSellerFulfillmentKind;
     paymentRecipient?: Address;
     splits?: CartSplit[];
@@ -131,6 +132,7 @@ function parseListing(value: unknown, index: number): CartCliResult<CartListingF
     'settlementCurrency',
     'unitPrice',
     'quantity',
+    'maxQuantityPerCheckout',
     'fulfillmentKind',
     'paymentRecipient',
     'splits',
@@ -148,6 +150,9 @@ function parseListing(value: unknown, index: number): CartCliResult<CartListingF
     ? value.unitPrice
     : undefined;
   const quantity = parsePositiveInteger(value.quantity ?? '1', `${field}.quantity`);
+  const checkoutLimit = value.maxQuantityPerCheckout === undefined
+    ? undefined
+    : parsePositiveInteger(value.maxQuantityPerCheckout, `${field}.maxQuantityPerCheckout`);
   const fulfillmentKind = parseCartSellerFulfillmentKind(value.fulfillmentKind, `${field}.fulfillmentKind`);
   const paymentRecipient = typeof value.paymentRecipient === 'string' || value.paymentRecipient === undefined
     ? parseCartAddress(value.paymentRecipient, `${field}.paymentRecipient`)
@@ -163,11 +168,14 @@ function parseListing(value: unknown, index: number): CartCliResult<CartListingF
     ...(currency.isValid ? [] : currency.issues),
     ...(unitPrice === undefined ? [`${field}.unitPrice must be a non-negative decimal amount string.`] : []),
     ...(quantity.isValid ? [] : quantity.issues),
+    ...(checkoutLimit?.isValid === false ? checkoutLimit.issues : []),
+    ...(checkoutLimit?.isValid === true && checkoutLimit.value > maxUint256
+      ? [`${field}.maxQuantityPerCheckout must fit in a uint256.`] : []),
     ...(fulfillmentKind.isValid ? [] : fulfillmentKind.issues),
     ...(paymentRecipient.isValid ? [] : paymentRecipient.issues),
   ];
   if (issues.length > 0 || !sku.isValid || !currency.isValid || unitPrice === undefined ||
-    !quantity.isValid || !fulfillmentKind.isValid || !paymentRecipient.isValid || !splits.isValid) {
+    !quantity.isValid || checkoutLimit?.isValid === false || !fulfillmentKind.isValid || !paymentRecipient.isValid || !splits.isValid) {
     return { isValid: false, issues };
   }
 
@@ -178,6 +186,7 @@ function parseListing(value: unknown, index: number): CartCliResult<CartListingF
       settlementCurrency: currency.value,
       unitPrice,
       quantity: quantity.value,
+      ...(checkoutLimit === undefined ? {} : { maxQuantityPerCheckout: checkoutLimit.value }),
       ...(fulfillmentKind.value === undefined ? {} : { fulfillmentKind: fulfillmentKind.value }),
       ...(paymentRecipient.value === undefined ? {} : { paymentRecipient: paymentRecipient.value }),
       ...(splits.value === undefined ? {} : { splits: splits.value }),

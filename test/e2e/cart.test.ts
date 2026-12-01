@@ -243,7 +243,7 @@ describe('built Cart CLI', () => {
         expect(configured.code).toBe(0);
         const input = join(home, 'listing.json');
         await writeFile(input, JSON.stringify({ deadline: '9999999999', listings: [{ sku,
-          settlementCurrency: 'eth', unitPrice: '1', quantity: '1', paymentRecipient: seller,
+          settlementCurrency: 'eth', unitPrice: '1', quantity: '25', maxQuantityPerCheckout: '1', paymentRecipient: seller,
             splits: [{ recipient: seller, basisPoints: 6667 }, { recipient, basisPoints: 3333 }] }] }));
         const result = await runCli(['--json', 'cart', 'listing', 'create', '--preview', '--chain', 'sepolia',
           '--input', input, '--api-url', baseUrl, '--storage', 'file', '--auth-directory', directory],
@@ -253,7 +253,7 @@ describe('built Cart CLI', () => {
         expect(result.stdout + result.stderr).not.toContain('cart-access-secret');
         expect(result.stdout + result.stderr).not.toContain('cart-refresh-secret');
         expect(await request).toMatchObject({ pathname: '/v1/cart/listings/preview', authorization: 'Bearer cart-access-secret',
-          body: { listings: [{ paymentRecipient: seller, splits: [
+          body: { listings: [{ availableQuantity: '25', maxQuantityPerCheckout: '1', paymentRecipient: seller, splits: [
             { recipient: seller, basisPoints: 6667 }, { recipient, basisPoints: 3333 },
           ] }] } });
       });
