@@ -591,6 +591,28 @@ CLI amount strings use human-readable units; SDK checkout amounts use `bigint` b
 
 `--preview` returns the Rare API quote and SDK preparation without signing, approving, publishing, or submitting a transaction. Before purchase, the SDK verifies the API bundle against the requested items, payment currency, recipients, chain, and connected payer. Routing, proofs, authorization, order construction, and platform signing remain internal to the Rare API and SDK.
 
+#### Test a Manifold edition on Sepolia
+
+The live test deploys a Manifold ERC-1155 Creator, mints the edition through
+Manifold's Sepolia Edition extension, and checks the listing limit through the
+CLI. Use the usual live seller and buyer wallets, a Sepolia `TEST_RPC_URL`, and
+a test `RARE_API_BASE_URL`.
+
+```bash
+fixture_dir=$(mktemp -d)
+npm pack @manifoldxyz/creator-core-solidity@3.0.0 --pack-destination "$fixture_dir"
+tar -xzf "$fixture_dir/manifoldxyz-creator-core-solidity-3.0.0.tgz" \
+  -C "$fixture_dir" package/build/contracts/ERC1155Creator.json
+npm run build
+MANIFOLD_ERC1155_CREATOR_ARTIFACT="$fixture_dir/package/build/contracts/ERC1155Creator.json" \
+  npx vitest run test/e2e-live/cart-manifold.test.ts
+```
+
+If Rare API needs the collection indexed, import the printed contract address
+through the storefront with the seller account. Set
+`MANIFOLD_ERC1155_FIXTURE_ADDRESS` to resume with that contract, token ID 1, and
+the original seller wallet. The fixture must still have all five copies.
+
 ### Print drafts
 
 Upload the production file with `rare uploads upload master.png --access private`
