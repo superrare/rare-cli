@@ -537,7 +537,7 @@ Link two published listings before sharing them with buyers. The same seller
 must own both listings on the same chain. Use the seller's signed-in account.
 
 ```bash
-rare cart listing set-companion --chain sepolia \
+rare cart listing set-bundle --chain sepolia \
   --nft-listing-digest 0x...nftDigest --print-listing-digest 0x...printDigest \
   --mode BOTH_REQUIRED --yes
 ```

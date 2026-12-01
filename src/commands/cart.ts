@@ -6,7 +6,7 @@ import { cartCatalogCommand } from './cart-catalog.js';
 import { createHostedCartCheckout } from './cart-hosted-card.js';
 import { formatUnits, type Address } from 'viem';
 import { createRareClient } from '@rareprotocol/rare-sdk/client';
-import type { CartCheckoutPreparation, CartListingCompanion, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
 import { hashCartListingRoot } from '@rareprotocol/rare-sdk/utils';
 import { cartFulfillmentKinds } from '@rareprotocol/rare-sdk';
 import { getActiveChain } from '../config.js';
@@ -82,7 +82,7 @@ function cartListingCommand(): Command {
   const command = new Command('listing');
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
-  command.addCommand(cartListingSetCompanionCommand());
+  command.addCommand(cartListingSetBundleCommand());
   command.addCommand(cartListingCancelCommand());
   command.addCommand(cartListingCancelRootCommand());
   command.addCommand(cartListingInvalidateNonceCommand());
@@ -186,17 +186,17 @@ function cartListingCreateCommand(): Command {
   return command;
 }
 
-function cartListingSetCompanionCommand(): Command {
+function cartListingSetBundleCommand(): Command {
   type Options = ChainOptions & AccountCommandOptions & {
     nftListingDigest: string;
     printListingDigest: string;
-    mode: CartListingCompanion['mode'];
+    mode: CartListingBundle['mode'];
   };
-  return addChainOptions(accountCommand('set-companion'))
+  return addChainOptions(accountCommand('set-bundle'))
     .description('Require an NFT for each print in the same checkout')
     .requiredOption('--nft-listing-digest <bytes32>', 'published NFT listing digest')
     .requiredOption('--print-listing-digest <bytes32>', 'published print listing digest')
-    .option('--yes', 'confirm the permanent companion link')
+    .option('--yes', 'confirm the permanent bundle')
     .addOption(new Option('--mode <mode>', 'require the NFT for each print, or require both together')
       .choices(['PRINT_REQUIRES_NFT', 'BOTH_REQUIRED']).makeOptionMandatory())
     .action(async (options: Options): Promise<void> => {
@@ -205,9 +205,9 @@ function cartListingSetCompanionCommand(): Command {
       const chain = getActiveChain(options.chain, options.chainId);
       const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
         sessionStore: createAuthStore(storageOptions(options)) });
-      const companion = await rare.cart.listing.setCompanion({ nftListingDigest, printListingDigest, mode: options.mode });
-      output(companion, () => {
-        console.log(`Linked NFT ${companion.nftListingDigest} and print ${companion.printListingDigest} (${companion.mode}).`);
+      const bundle = await rare.cart.listing.setBundle({ nftListingDigest, printListingDigest, mode: options.mode });
+      output(bundle, () => {
+        console.log(`Linked NFT ${bundle.nftListingDigest} and print ${bundle.printListingDigest} (${bundle.mode}).`);
       });
     });
 }

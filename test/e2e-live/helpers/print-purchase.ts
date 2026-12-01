@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import type { CartCheckoutPreparation, CartCheckoutReceipt, CartListingCompanion, EligibilityClaim, EligibilityRule, PrintOption, PublicPrintDrop } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartCheckoutReceipt, CartListingBundle, EligibilityClaim, EligibilityRule, PrintOption, PublicPrintDrop } from '@rareprotocol/rare-sdk';
 import { erc20Abi, erc721Abi, erc1155Abi, getAddress, isHex, parseEventLogs, parseEther, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
 import { cartAbi, getCartAddress, rareErc1155Abi, resolveCurrency } from '@rareprotocol/rare-sdk/contracts';
 import { deployErc721Collection, mintToken } from './live-erc721.js';
@@ -18,7 +18,7 @@ import { cleanupLiveFixture, createCartLiveFixture, E2E_TOKEN_URI, jsonCommand }
 export async function purchasePrintJourney(
   journey: 'print-only' | 'mixed' | 'claim' | 'two-copy' | 'can-opener' | 'edition-transfer' | 'edition-holder',
   ethListingPayment?: 'eth' | 'usdc',
-  companionMode?: CartListingCompanion['mode'],
+  bundleMode?: CartListingBundle['mode'],
 ): Promise<void> {
     const ethListingPrice = '0.00005';
     const maximumPayment = ethListingPayment === 'eth' ? parseEther('0.015') : parseUnits(journey === 'two-copy' ? '50' : '25', 6);
@@ -121,22 +121,22 @@ export async function purchasePrintJourney(
       const printInput = join(fixture.tempDir, 'print-selection.json');
       await writeFile(printInput, JSON.stringify({ items: [printItem] }));
       const printCheckout = ['cart', 'checkout', '--input', printInput, '--payment-currency', 'usdc', '--shipping-input', shipping, '--chain', fixture.chain];
-      if (companionMode !== undefined) {
-        if (source?.listingDigest === undefined) throw new Error('Companion test has no NFT listing.');
-        const companion = await jsonCommand<CartListingCompanion>(fixture.sellerHome, [
-          'cart', 'listing', 'set-companion', '--chain', fixture.chain,
+      if (bundleMode !== undefined) {
+        if (source?.listingDigest === undefined) throw new Error('Bundle test has no NFT listing.');
+        const bundle = await jsonCommand<CartListingBundle>(fixture.sellerHome, [
+          'cart', 'listing', 'set-bundle', '--chain', fixture.chain,
           '--nft-listing-digest', source.listingDigest, '--print-listing-digest', entry.listingDigest,
-          '--mode', companionMode,
+          '--mode', bundleMode,
         ]);
-        expect(companion).toEqual({ nftListingDigest: source.listingDigest, printListingDigest: entry.listingDigest, mode: companionMode });
-        await expect(creator.cart.listing.get(entry.listingDigest)).resolves.toMatchObject({ companion });
-        await expect(creator.cart.listing.get(source.listingDigest)).resolves.toMatchObject({ companion });
-        await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the companion listing/u);
+        expect(bundle).toEqual({ nftListingDigest: source.listingDigest, printListingDigest: entry.listingDigest, mode: bundleMode });
+        await expect(creator.cart.listing.get(entry.listingDigest)).resolves.toMatchObject({ bundle });
+        await expect(creator.cart.listing.get(source.listingDigest)).resolves.toMatchObject({ bundle });
+        await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the bundle/u);
 
         const nftCheckout = ['cart', 'checkout', '--listing', source.listingDigest,
           '--payment-currency', 'usdc', '--chain', fixture.chain, '--preview'];
-        if (companionMode === 'BOTH_REQUIRED') {
-          await expect(jsonCommand(buyerHome, nftCheckout)).rejects.toThrow(/requires a print from the companion listing/u);
+        if (bundleMode === 'BOTH_REQUIRED') {
+          await expect(jsonCommand(buyerHome, nftCheckout)).rejects.toThrow(/requires a print from the bundle/u);
         } else {
           await expect(jsonCommand(buyerHome, nftCheckout)).resolves.toHaveProperty('quote');
         }
@@ -146,12 +146,12 @@ export async function purchasePrintJourney(
             { kind: 'listing', listingDigest: source.listingDigest, quantity: '1' },
             { ...printItem, quantity: '2' },
           ] }));
-          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the companion listing/u);
+          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires an NFT from the bundle/u);
           await writeFile(printInput, JSON.stringify({ items: [
             { kind: 'listing', listingDigest: source.listingDigest, quantity: '2' },
             printItem,
           ] }));
-          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires a print from the companion listing/u);
+          await expect(jsonCommand(buyerHome, [...printCheckout, '--preview'])).rejects.toThrow(/requires a print from the bundle/u);
         }
       }
       const claims = (): Promise<EligibilityClaim[]> => jsonCommand<{ data: EligibilityClaim[] }>(buyerHome, ['cart', 'purchase-eligibility', 'claims', 'list', '--rule-id', ruleId ?? '', '--per-page', '100']).then(page => page.data);

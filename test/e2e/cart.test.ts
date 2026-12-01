@@ -270,14 +270,14 @@ describe('built Cart CLI', () => {
         await store.withLock(async () => { await store.set({ ...scope, revision: 'cart-session',
           accessToken: 'cart-access-secret', refreshToken: 'cart-refresh-secret',
           expiresAt: Date.now() + 300000, scope: 'rare:account offline_access' }); });
-        const result = await runCli(['--json', 'cart', 'listing', 'set-companion',
+        const result = await runCli(['--json', 'cart', 'listing', 'set-bundle',
           '--nft-listing-digest', listingDigest, '--print-listing-digest', listingSalt, '--mode', 'BOTH_REQUIRED',
           '--chain', 'sepolia', '--api-url', baseUrl, '--storage', 'file', '--auth-directory', directory, '--yes'], { home });
         expect(parseJsonStdout(result)).toEqual({
           nftListingDigest: listingDigest, printListingDigest: listingSalt, mode: 'BOTH_REQUIRED',
         });
         expect(await request).toMatchObject({
-          method: 'PUT', pathname: `/v1/cart/listings/${listingDigest}/companion`,
+          method: 'PUT', pathname: `/v1/cart/listings/${listingDigest}/bundle`,
           authorization: 'Bearer cart-access-secret',
           searchParams: { chainId: '11155111', cartAddress: getCartAddress('sepolia') },
           body: { printListingDigest: listingSalt, mode: 'BOTH_REQUIRED' },
@@ -361,7 +361,7 @@ async function handleCartApiRequest(
   const rawBody = await text(request);
   const body = rawBody.length === 0 ? undefined : JSON.parse(rawBody) as unknown;
   capture({ method: request.method, idempotencyKey: request.headers['idempotency-key'], pathname: url.pathname, searchParams: Object.fromEntries(url.searchParams), body, authorization: request.headers.authorization });
-  if (request.method === 'PUT' && url.pathname === `/v1/cart/listings/${listingDigest}/companion`) {
+  if (request.method === 'PUT' && url.pathname === `/v1/cart/listings/${listingDigest}/bundle`) {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: { nftListingDigest: listingDigest,
       printListingDigest: listingSalt, mode: 'BOTH_REQUIRED' } }));
