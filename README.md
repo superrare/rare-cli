@@ -538,10 +538,10 @@ Sign in as the seller first.
 
 ```bash
 # Buy one of A and two of B together.
-rare cart listing bundle --chain sepolia --listing "$A" --listing "$B=2"
+rare cart listing bundle "$A" "$B=2" --chain sepolia
 
 # Each A requires at least one B and two C. Buyers can still buy B or C separately.
-rare cart listing require "$A" --chain sepolia --requires "$B" --requires "$C=2"
+rare cart listing require "$A" --with "$B" "$C=2" --chain sepolia
 ```
 
 Each command saves a permanent rule for the specified listing digests. Include
