@@ -64,12 +64,12 @@ export function parseCartListingFile(content: string): CartCliResult<CartListing
   };
 }
 
-export function parseCartListingSelections(values: readonly string[]): CartCliResult<CartListingSelection[]> {
+export function parseCartListingSelections(values: readonly string[], field = '--listing'): CartCliResult<CartListingSelection[]> {
   if (values.length === 0) {
-    return invalid('--listing must be provided at least once.');
+    return invalid(`${field} must be provided at least once.`);
   }
 
-  const selections = values.map((value, index) => parseSelection(value, index));
+  const selections = values.map((value, index) => parseSelection(value, index, field));
   const issues = selections.flatMap((result) => result.isValid ? [] : result.issues);
   if (issues.length > 0) return { isValid: false, issues };
 
@@ -80,7 +80,7 @@ export function parseCartListingSelections(values: readonly string[]): CartCliRe
   const duplicate = parsed.find((selection, index) =>
     parsed.findIndex((candidate) => candidate.listingDigest === selection.listingDigest) !== index);
   if (duplicate !== undefined) {
-    return invalid(`--listing contains duplicate listing ${duplicate.listingDigest}.`);
+    return invalid(`${field} contains duplicate listing ${duplicate.listingDigest}.`);
   }
 
   return { isValid: true, value: parsed };
@@ -243,13 +243,13 @@ export function parseCartSellerFulfillmentKind(
   );
 }
 
-function parseSelection(value: string, index: number): CartCliResult<CartListingSelection> {
+function parseSelection(value: string, index: number, field: string): CartCliResult<CartListingSelection> {
   const [rawDigest, rawQuantity, extra] = value.split('=');
   if (rawDigest === undefined || extra !== undefined) {
-    return invalid(`--listing at index ${index} must use listing-digest[=quantity].`);
+    return invalid(`${field} at index ${index} must use listing-digest[=quantity].`);
   }
-  const digest = parseCartBytes32(rawDigest, `--listing at index ${index}`);
-  const quantity = parsePositiveInteger(rawQuantity ?? '1', `--listing quantity at index ${index}`);
+  const digest = parseCartBytes32(rawDigest, `${field} at index ${index}`);
+  const quantity = parsePositiveInteger(rawQuantity ?? '1', `${field} quantity at index ${index}`);
   if (!digest.isValid || !quantity.isValid) {
     return {
       isValid: false,

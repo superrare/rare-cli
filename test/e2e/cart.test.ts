@@ -286,6 +286,43 @@ describe('built Cart CLI', () => {
     });
   });
 
+  it.each([
+    {
+      arguments: ['bundle', listingDigest, `${listingSalt}=2`],
+      method: 'POST',
+      pathname: '/v1/cart/bundles',
+      rule: { kind: 'ALL_REQUIRED', items: [{ listingDigest, quantity: '1' }, { listingDigest: listingSalt, quantity: '2' }] },
+    },
+    {
+      arguments: ['require', listingDigest, '--with', listingSalt, `${hash}=2`],
+      method: 'PUT',
+      pathname: `/v1/cart/listings/${listingDigest}/requirements`,
+      rule: { kind: 'REQUIRES', triggerListingDigest: listingDigest, requiredItems: [
+        { listingDigest: listingSalt, quantity: '1' }, { listingDigest: hash, quantity: '2' },
+      ] },
+    },
+  ])('saves a $rule.kind checkout rule', async ({ arguments: args, rule, method, pathname }) => {
+    await withTempHome(async temporary => {
+      const home = await realpath(temporary);
+      await withCartApiFixture(async ({ baseUrl, request }) => {
+        const directory = join(home, 'auth');
+        const scope = { apiBaseUrl: baseUrl, authBaseUrl: `${baseUrl}/auth/v2`, clientId: 'rare-sdk' };
+        const store = createAuthStore({ ...scope, backend: 'file', directory });
+        await store.withLock(async () => { await store.set({ ...scope, revision: 'cart-session',
+          accessToken: 'cart-access-secret', refreshToken: 'cart-refresh-secret',
+          expiresAt: Date.now() + 300000, scope: 'rare:account offline_access' }); });
+        const result = await runCli(['--json', 'cart', 'listing', ...args,
+          '--chain', 'sepolia', '--api-url', baseUrl, '--storage', 'file', '--auth-directory', directory], { home });
+        expect(parseJsonStdout(result)).toEqual(rule);
+        expect(await request).toMatchObject({
+          method, pathname,
+          authorization: 'Bearer cart-access-secret',
+          body: rule.kind === 'ALL_REQUIRED' ? { items: rule.items } : { requiredItems: rule.requiredItems },
+        });
+      });
+    });
+  });
+
   it('requires explicit consent for Cart writes in JSON mode', async () => {
     const result = await runCli([
       '--json', 'cart', 'listing', 'cancel', '--listing-digest', listingDigest, '--chain', 'sepolia',
@@ -361,6 +398,17 @@ async function handleCartApiRequest(
   const rawBody = await text(request);
   const body = rawBody.length === 0 ? undefined : JSON.parse(rawBody) as unknown;
   capture({ method: request.method, idempotencyKey: request.headers['idempotency-key'], pathname: url.pathname, searchParams: Object.fromEntries(url.searchParams), body, authorization: request.headers.authorization });
+  if (request.method === 'POST' && url.pathname === '/v1/cart/bundles' && typeof body === 'object' && body !== null) {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: { kind: 'ALL_REQUIRED', ...body } }));
+    return;
+  }
+  if (request.method === 'PUT' && url.pathname === `/v1/cart/listings/${listingDigest}/requirements` &&
+      typeof body === 'object' && body !== null) {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: { kind: 'REQUIRES', triggerListingDigest: listingDigest, ...body } }));
+    return;
+  }
   if (request.method === 'PUT' && url.pathname === `/v1/cart/listings/${listingDigest}/bundle`) {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: { nftListingDigest: listingDigest,

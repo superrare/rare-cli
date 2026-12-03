@@ -6,7 +6,7 @@ import { cartCatalogCommand } from './cart-catalog.js';
 import { createHostedCartCheckout } from './cart-hosted-card.js';
 import { formatUnits, type Address } from 'viem';
 import { createRareClient } from '@rareprotocol/rare-sdk/client';
-import type { CartCheckoutPreparation, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartCheckoutRuleItem, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
 import { hashCartListingRoot } from '@rareprotocol/rare-sdk/utils';
 import { cartFulfillmentKinds } from '@rareprotocol/rare-sdk';
 import { getActiveChain } from '../config.js';
@@ -83,6 +83,8 @@ function cartListingCommand(): Command {
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
   command.addCommand(cartListingSetBundleCommand());
+  command.addCommand(cartListingBundleCommand());
+  command.addCommand(cartListingRequireCommand());
   command.addCommand(cartListingCancelCommand());
   command.addCommand(cartListingCancelRootCommand());
   command.addCommand(cartListingInvalidateNonceCommand());
@@ -210,6 +212,46 @@ function cartListingSetBundleCommand(): Command {
         console.log(`Linked NFT ${bundle.nftListingDigest} and print ${bundle.printListingDigest} (${bundle.mode}).`);
       });
     });
+}
+
+function cartListingBundleCommand(): Command {
+  return addChainOptions(accountCommand('bundle'))
+    .description('Sell listings together')
+    .argument('<item...>', 'listing digest, optionally followed by =quantity')
+    .action(async (items: string[], options: ChainOptions & AccountCommandOptions): Promise<void> => {
+      const listings = parseCheckoutRuleItems(items, 'item');
+      const saved = await cartRuleClient(options).cart.listing.bundle(listings);
+      output(saved, () => {
+        console.log('Bundle saved.');
+      });
+    });
+}
+
+function cartListingRequireCommand(): Command {
+  type Options = ChainOptions & AccountCommandOptions & { with: string[] };
+  return addChainOptions(accountCommand('require'))
+    .description('Require other items when buying a listing')
+    .argument('<listing-digest>', 'listing with requirements')
+    .requiredOption('--with <item...>', 'required listing digests, optionally followed by =quantity')
+    .action(async (listingDigest: string, options: Options): Promise<void> => {
+      const digest = unwrapCartCliResult(parseCartBytes32(listingDigest, 'listing-digest'));
+      const requiredItems = parseCheckoutRuleItems(options.with, '--with');
+      const saved = await cartRuleClient(options).cart.listing.require(digest, requiredItems);
+      output(saved, () => {
+        console.log('Requirements saved.');
+      });
+    });
+}
+
+function parseCheckoutRuleItems(values: readonly string[], field: string): CartCheckoutRuleItem[] {
+  return unwrapCartCliResult(parseCartListingSelections(values, field))
+    .map(({ listingDigest, quantity }) => ({ listingDigest, quantity: quantity.toString() }));
+}
+
+function cartRuleClient(options: ChainOptions & AccountCommandOptions): RareClient {
+  const chain = getActiveChain(options.chain, options.chainId);
+  return createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
+    sessionStore: createAuthStore(storageOptions(options)) });
 }
 
 function cartListingCancelCommand(): Command {
