@@ -83,6 +83,7 @@ function cartListingCommand(): Command {
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
   command.addCommand(cartListingSetBundleCommand());
+  command.addCommand(cartListingSetCheckoutRuleCommand());
   command.addCommand(cartListingCancelCommand());
   command.addCommand(cartListingCancelRootCommand());
   command.addCommand(cartListingInvalidateNonceCommand());
@@ -208,6 +209,29 @@ function cartListingSetBundleCommand(): Command {
       const bundle = await rare.cart.listing.setBundle({ nftListingDigest, printListingDigest, mode: options.mode });
       output(bundle, () => {
         console.log(`Linked NFT ${bundle.nftListingDigest} and print ${bundle.printListingDigest} (${bundle.mode}).`);
+      });
+    });
+}
+
+function cartListingSetCheckoutRuleCommand(): Command {
+  type Options = ChainOptions & AccountCommandOptions & { listing: string[]; trigger?: string };
+  return addChainOptions(accountCommand('set-checkout-rule'))
+    .description('Set a permanent checkout rule for published listings')
+    .requiredOption('--listing <digest[=quantity]>', 'bundle member or required listing (repeatable)', collectValue, [])
+    .option('--trigger <digest>', 'listing that requires the others')
+    .action(async (options: Options): Promise<void> => {
+      const items = unwrapCartCliResult(parseCartListingSelections(options.listing))
+        .map(({ listingDigest, quantity }) => ({ listingDigest, quantity: quantity.toString() }));
+      const triggerListingDigest = options.trigger === undefined ? undefined
+        : unwrapCartCliResult(parseCartBytes32(options.trigger, '--trigger'));
+      const chain = getActiveChain(options.chain, options.chainId);
+      const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
+        sessionStore: createAuthStore(storageOptions(options)) });
+      const rule = await rare.cart.listing.setCheckoutRule(triggerListingDigest === undefined
+        ? { kind: 'ALL_REQUIRED', items }
+        : { kind: 'REQUIRES', triggerListingDigest, requiredItems: items });
+      output(rule, () => {
+        console.log(`Saved checkout rule: ${rule.kind}.`);
       });
     });
 }

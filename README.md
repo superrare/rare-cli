@@ -533,6 +533,20 @@ Set `quantity` to the total stock for a listing. Set the optional
 `maxQuantityPerCheckout` to `"1"` to limit each checkout to one copy of that
 listing. `quantity` defaults to `"1"`, and `paymentRecipient` defaults to the seller. Amounts and quantities are strings so they remain exact. Named currencies (`eth`, `usdc`, and `rare`) and ERC-20 addresses are supported. Each listing can include `splits: [{"recipient": "0x...", "basisPoints": 7000}, {"recipient": "0x...", "basisPoints": 3000}]`. Omit splits or use `[]` for a single recipient. Nonempty schedules allow at most 16 unique nonzero recipients, must total 10,000 basis points, and must start with `paymentRecipient`. The seller signs each listing's schedule. Secondary shares round down per merchandise line; the first recipient receives the remainder. Fees and currency-swap outputs do not inherit these splits.
 
+Set a checkout rule for published listings from the same seller and Cart deployment.
+Sign in as the seller first.
+
+```bash
+# Buy one of A and two of B together.
+rare cart listing set-checkout-rule --chain sepolia --listing "$A" --listing "$B=2"
+
+# Each A requires at least one B and two C. Buyers can still buy B or C separately.
+rare cart listing set-checkout-rule --chain sepolia --trigger "$A" --listing "$B" --listing "$C=2"
+```
+
+Each command saves a permanent rule for the specified listing digests. Include
+the required listings and quantities when quoting or checking out.
+
 Link two published listings before sharing them with buyers. The same seller
 must own both listings on the same chain. Use the seller's signed-in account.
 
