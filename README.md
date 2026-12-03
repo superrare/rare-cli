@@ -538,17 +538,17 @@ Sign in as the seller first.
 
 ```bash
 # Buy one of A and two of B together.
-rare cart listing set-checkout-rule --chain sepolia --listing "$A" --listing "$B=2"
+rare cart listing bundle --chain sepolia --listing "$A" --listing "$B=2"
 
 # Each A requires at least one B and two C. Buyers can still buy B or C separately.
-rare cart listing set-checkout-rule --chain sepolia --trigger "$A" --listing "$B" --listing "$C=2"
+rare cart listing require "$A" --chain sepolia --requires "$B" --requires "$C=2"
 ```
 
 Each command saves a permanent rule for the specified listing digests. Include
 the required listings and quantities when quoting or checking out.
 
-Link two published listings before sharing them with buyers. The same seller
-must own both listings on the same chain. Use the seller's signed-in account.
+The existing NFT-and-print command also works for two published listings from
+the same seller and Cart deployment.
 
 ```bash
 rare cart listing set-bundle --chain sepolia \

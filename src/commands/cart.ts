@@ -6,7 +6,7 @@ import { cartCatalogCommand } from './cart-catalog.js';
 import { createHostedCartCheckout } from './cart-hosted-card.js';
 import { formatUnits, type Address } from 'viem';
 import { createRareClient } from '@rareprotocol/rare-sdk/client';
-import type { CartCheckoutPreparation, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
+import type { CartCheckoutPreparation, CartCheckoutRule, CartCheckoutRuleItem, CartListingBundle, CartListingPreparation, CartListingPublishResult, CartPaymentStart, RareClient } from '@rareprotocol/rare-sdk';
 import { hashCartListingRoot } from '@rareprotocol/rare-sdk/utils';
 import { cartFulfillmentKinds } from '@rareprotocol/rare-sdk';
 import { getActiveChain } from '../config.js';
@@ -83,7 +83,8 @@ function cartListingCommand(): Command {
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
   command.addCommand(cartListingSetBundleCommand());
-  command.addCommand(cartListingSetCheckoutRuleCommand());
+  command.addCommand(cartListingBundleCommand());
+  command.addCommand(cartListingRequireCommand());
   command.addCommand(cartListingCancelCommand());
   command.addCommand(cartListingCancelRootCommand());
   command.addCommand(cartListingInvalidateNonceCommand());
@@ -213,27 +214,47 @@ function cartListingSetBundleCommand(): Command {
     });
 }
 
-function cartListingSetCheckoutRuleCommand(): Command {
-  type Options = ChainOptions & AccountCommandOptions & { listing: string[]; trigger?: string };
-  return addChainOptions(accountCommand('set-checkout-rule'))
-    .description('Set a permanent checkout rule for published listings')
-    .requiredOption('--listing <digest[=quantity]>', 'bundle member or required listing (repeatable)', collectValue, [])
-    .option('--trigger <digest>', 'listing that requires the others')
+function cartListingBundleCommand(): Command {
+  type Options = ChainOptions & AccountCommandOptions & { listing: string[] };
+  return addChainOptions(accountCommand('bundle'))
+    .description('Require listings to be bought together')
+    .requiredOption('--listing <digest[=quantity]>', 'bundle member (repeatable)', collectValue, [])
     .action(async (options: Options): Promise<void> => {
-      const items = unwrapCartCliResult(parseCartListingSelections(options.listing))
-        .map(({ listingDigest, quantity }) => ({ listingDigest, quantity: quantity.toString() }));
-      const triggerListingDigest = options.trigger === undefined ? undefined
-        : unwrapCartCliResult(parseCartBytes32(options.trigger, '--trigger'));
-      const chain = getActiveChain(options.chain, options.chainId);
-      const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
-        sessionStore: createAuthStore(storageOptions(options)) });
-      const rule = await rare.cart.listing.setCheckoutRule(triggerListingDigest === undefined
-        ? { kind: 'ALL_REQUIRED', items }
-        : { kind: 'REQUIRES', triggerListingDigest, requiredItems: items });
-      output(rule, () => {
-        console.log(`Saved checkout rule: ${rule.kind}.`);
+      await saveCartCheckoutRule(options, {
+        kind: 'ALL_REQUIRED',
+        items: parseCheckoutRuleItems(options.listing),
       });
     });
+}
+
+function cartListingRequireCommand(): Command {
+  type Options = ChainOptions & AccountCommandOptions & { requires: string[] };
+  return addChainOptions(accountCommand('require'))
+    .description('Require other items when buying a listing')
+    .argument('<listing-digest>', 'listing with requirements')
+    .requiredOption('--requires <digest[=quantity]>', 'required listing (repeatable)', collectValue, [])
+    .action(async (listingDigest: string, options: Options): Promise<void> => {
+      await saveCartCheckoutRule(options, {
+        kind: 'REQUIRES',
+        triggerListingDigest: unwrapCartCliResult(parseCartBytes32(listingDigest, 'listing-digest')),
+        requiredItems: parseCheckoutRuleItems(options.requires, '--requires'),
+      });
+    });
+}
+
+function parseCheckoutRuleItems(values: readonly string[], flag?: string): CartCheckoutRuleItem[] {
+  return unwrapCartCliResult(parseCartListingSelections(values, flag))
+    .map(({ listingDigest, quantity }) => ({ listingDigest, quantity: quantity.toString() }));
+}
+
+async function saveCartCheckoutRule(options: ChainOptions & AccountCommandOptions, rule: CartCheckoutRule): Promise<void> {
+  const chain = getActiveChain(options.chain, options.chainId);
+  const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl,
+    sessionStore: createAuthStore(storageOptions(options)) });
+  const saved = await rare.cart.listing.setCheckoutRule(rule);
+  output(saved, () => {
+    console.log(saved.kind === 'ALL_REQUIRED' ? 'Bundle saved.' : 'Requirements saved.');
+  });
 }
 
 function cartListingCancelCommand(): Command {

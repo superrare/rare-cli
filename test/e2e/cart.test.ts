@@ -288,11 +288,11 @@ describe('built Cart CLI', () => {
 
   it.each([
     {
-      arguments: ['--listing', listingDigest, '--listing', `${listingSalt}=2`],
+      arguments: ['bundle', '--listing', listingDigest, '--listing', `${listingSalt}=2`],
       rule: { kind: 'ALL_REQUIRED', items: [{ listingDigest, quantity: '1' }, { listingDigest: listingSalt, quantity: '2' }] },
     },
     {
-      arguments: ['--trigger', listingDigest, '--listing', listingSalt, '--listing', `${hash}=2`],
+      arguments: ['require', listingDigest, '--requires', listingSalt, '--requires', `${hash}=2`],
       rule: { kind: 'REQUIRES', triggerListingDigest: listingDigest, requiredItems: [
         { listingDigest: listingSalt, quantity: '1' }, { listingDigest: hash, quantity: '2' },
       ] },
@@ -307,7 +307,7 @@ describe('built Cart CLI', () => {
         await store.withLock(async () => { await store.set({ ...scope, revision: 'cart-session',
           accessToken: 'cart-access-secret', refreshToken: 'cart-refresh-secret',
           expiresAt: Date.now() + 300000, scope: 'rare:account offline_access' }); });
-        const result = await runCli(['--json', 'cart', 'listing', 'set-checkout-rule', ...args,
+        const result = await runCli(['--json', 'cart', 'listing', ...args,
           '--chain', 'sepolia', '--api-url', baseUrl, '--storage', 'file', '--auth-directory', directory], { home });
         expect(parseJsonStdout(result)).toEqual(rule);
         expect(await request).toMatchObject({
