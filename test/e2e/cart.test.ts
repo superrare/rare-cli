@@ -18,6 +18,19 @@ const seller = '0x1111111111111111111111111111111111111111';
 const recipient = '0x2222222222222222222222222222222222222222';
 const token = '0x3333333333333333333333333333333333333333';
 const attemptId = '9ce51055-73ea-4448-9d02-57637648cefd';
+const lookupItem = {
+  chainId: '11155111',
+  cartAddress: getCartAddress('sepolia'),
+  listingDigest,
+  listing: {
+    listingSalt, seller, sku, fulfillmentKind: 1, tokenContract: token, tokenId: '7', settlementCurrency: zeroAddress,
+    minimumUnitPrice: '1000', availableQuantity: '5', paymentRecipient: seller, splits: [],
+  },
+  displayUnitPrice: '1000',
+  invalidatedAt: null,
+  metadata: {},
+  presentation: { title: 'Print', imageUrl: null, print: { dropId: attemptId, paper: 'matte', size: 'A3' } },
+};
 describe('built Cart CLI', () => {
   it('exposes the high-level Cart workflow', async () => {
     await withTempHome(async (home) => {
@@ -323,6 +336,22 @@ describe('built Cart CLI', () => {
     });
   });
 
+  it('looks up several listings of the Cart in one request', async () => {
+    await withTempHome(async temporary => {
+      const home = await realpath(temporary);
+      await withCartApiFixture(async ({ baseUrl, request }) => {
+        const result = await runCli(['--json', 'cart', 'listing', 'lookup', listingDigest, hash,
+          '--chain', 'sepolia', '--api-url', baseUrl, '--storage', 'file', '--auth-directory', join(home, 'auth')], { home });
+        expect(parseJsonStdout(result)).toEqual([lookupItem]);
+        expect(await request).toMatchObject({
+          method: 'POST',
+          pathname: '/v1/cart/listings/lookup',
+          body: { chainId: '11155111', cartAddress: getCartAddress('sepolia'), listingDigests: [listingDigest, hash] },
+        });
+      });
+    });
+  });
+
   it('requires explicit consent for Cart writes in JSON mode', async () => {
     const result = await runCli([
       '--json', 'cart', 'listing', 'cancel', '--listing-digest', listingDigest, '--chain', 'sepolia',
@@ -398,6 +427,11 @@ async function handleCartApiRequest(
   const rawBody = await text(request);
   const body = rawBody.length === 0 ? undefined : JSON.parse(rawBody) as unknown;
   capture({ method: request.method, idempotencyKey: request.headers['idempotency-key'], pathname: url.pathname, searchParams: Object.fromEntries(url.searchParams), body, authorization: request.headers.authorization });
+  if (request.method === 'POST' && url.pathname === '/v1/cart/listings/lookup') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: [lookupItem] }));
+    return;
+  }
   if (request.method === 'POST' && url.pathname === '/v1/cart/bundles' && typeof body === 'object' && body !== null) {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: { kind: 'ALL_REQUIRED', ...body } }));

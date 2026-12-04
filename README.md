@@ -533,6 +533,14 @@ Set `quantity` to the total stock for a listing. Set the optional
 `maxQuantityPerCheckout` to `"1"` to limit each checkout to one copy of that
 listing. `quantity` defaults to `"1"`, and `paymentRecipient` defaults to the seller. Amounts and quantities are strings so they remain exact. Named currencies (`eth`, `usdc`, and `rare`) and ERC-20 addresses are supported. Each listing can include `splits: [{"recipient": "0x...", "basisPoints": 7000}, {"recipient": "0x...", "basisPoints": 3000}]`. Omit splits or use `[]` for a single recipient. Nonempty schedules allow at most 16 unique nonzero recipients, must total 10,000 basis points, and must start with `paymentRecipient`. The seller signs each listing's schedule. Secondary shares round down per merchandise line; the first recipient receives the remainder. Fees and currency-swap outputs do not inherit these splits.
 
+Read up to 64 published listings with their title, image and print details in
+one request. Listings that do not exist or whose print is not yet published are
+left out; the rest keep the order you gave.
+
+```bash
+rare cart listing lookup "$A" "$B" --chain sepolia
+```
+
 Set a checkout rule for published listings from the same seller and Cart deployment.
 Sign in as the seller first.
 

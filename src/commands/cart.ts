@@ -82,6 +82,7 @@ function cartListingCommand(): Command {
   const command = new Command('listing');
   command.description('Prepare, publish, and invalidate Cart listings');
   command.addCommand(cartListingCreateCommand());
+  command.addCommand(cartListingLookupCommand());
   command.addCommand(cartListingSetBundleCommand());
   command.addCommand(cartListingBundleCommand());
   command.addCommand(cartListingRequireCommand());
@@ -210,6 +211,23 @@ function cartListingSetBundleCommand(): Command {
       const bundle = await rare.cart.listing.setBundle({ nftListingDigest, printListingDigest, mode: options.mode });
       output(bundle, () => {
         console.log(`Linked NFT ${bundle.nftListingDigest} and print ${bundle.printListingDigest} (${bundle.mode}).`);
+      });
+    });
+}
+
+function cartListingLookupCommand(): Command {
+  return addChainOptions(accountCommand('lookup'))
+    .description('Read up to 64 published listings with their title, image and print details')
+    .argument('<listing-digest...>', 'published listing digests')
+    .action(async (digests: string[], options: ChainOptions & AccountCommandOptions): Promise<void> => {
+      const listingDigests = digests.map(digest => unwrapCartCliResult(parseCartBytes32(digest, 'listing-digest')));
+      const listings = await cartRuleClient(options).cart.listing.lookup(listingDigests);
+      output(listings, () => {
+        listings.forEach(({ listingDigest, displayUnitPrice, presentation }) => {
+          console.log(`${listingDigest}  ${presentation.title ?? 'Untitled'}  ${displayUnitPrice}`);
+        });
+        const missing = listingDigests.length - listings.length;
+        if (missing > 0) console.log(`${missing} listing(s) not found or not yet published.`);
       });
     });
 }
