@@ -22,7 +22,7 @@ export async function verifyPrivateCartOrder(fixture: BuyerLiveFixture, id: stri
 }
 
 /** Poll the buyer's authenticated order for provider submission and reconciled progress. */
-export async function waitForSubmittedPrintOrder(home: string, orderId: string, count: number): Promise<CartOrder> {
+export async function waitForSubmittedPrintOrder(home: string, orderId: string, count: number, providerOrderCount = count): Promise<CartOrder> {
   const readOrder = (): Promise<CartOrder> => jsonCommand<CartOrder>(home, ['cart', 'orders', 'get', '--id', orderId]);
   await expect.poll(async () => (await readOrder()).fulfillments.map(item => ({
     providerOrderId: item.providerOrderId,
@@ -36,7 +36,7 @@ export async function waitForSubmittedPrintOrder(home: string, orderId: string, 
   expect(order.id).toBe(orderId);
   expect(['CONFIRMED', 'FULFILLED']).toContain(order.status);
   expect(order.fulfillments).toHaveLength(count);
-  expect(new Set(order.fulfillments.map(item => item.providerOrderId)).size).toBe(count);
+  expect(new Set(order.fulfillments.map(item => item.providerOrderId)).size).toBe(providerOrderCount);
   for (const fulfillment of order.fulfillments) {
     expect(fulfillment.kind).toBe('PRODIGI_PRINT');
     expect(fulfillment.providerOrderId).toMatch(/^[A-Za-z0-9~_-]+$/u);
