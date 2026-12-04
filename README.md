@@ -723,6 +723,8 @@ Use generic Cart checkout for prints. For two copies, pass `--listing 0x...listi
 
 `npm run test:prints:e2e` runs print authoring, quotes, and paid Cart checkout against the sandbox deployment. After settlement, the test uses the signed-in buyer's `rare cart orders get` command to check the provider order ID, reconciled production progress, and parcel tracking links. Dispatch does not imply delivery. Successful runs print transaction, Cart order, and provider order IDs.
 
+`npm run test:print-grouping:e2e` checks that two Sepolia print listings share a shipping quote and that both items reach one Prodigi sandbox order. Run it against Rare API and Pipelines builds with grouped fulfillment enabled. Set `PRODIGI_SANDBOX_API_KEY` for the read-only order check.
+
 Set `RARE_API_BASE_URL` and `RARE_ACCOUNT_TEST_API_URL` to the deployed feature API. Rare API and Pipelines must use the same Prodigi v5 sandbox configuration. The Cart contract must be registered and indexing active. The test uses registered Sepolia seller and buyer accounts, and the buyer needs Sepolia ETH and USDC.
 
 The suite covers a print-only checkout and two product journeys. Each product journey deploys and mints its own ERC-721, creates its NFT SKU, uploads a private print master and public photo, configures the print SKU, groups both variants into one published Product, and publishes separate Listings. The mixed journey buys both Listings in one Cart. The primary-sale journey first denies print checkout, purchases the NFT, waits for claim issuance, redeems the print and verifies consumption and denial of reuse while print inventory remains. Both verify NFT ownership, item-level fees, settlement events, seller proceeds and the resulting Prodigi order.
