@@ -1396,7 +1396,7 @@ The count is public. Every `favorites` command uses your saved account session a
 Lists include artwork identifiers, favorite timestamps, names, and page metadata. There is no command that lists another account's favorites or people who favorited an artwork.
 
 Run `npm run test:favorites:e2e` manually against deployed test services. Set `RARE_ACCOUNT_TEST_API_URL`,
-`RARE_ACCOUNT_TEST_PRIVATE_KEY`, and `RARE_ACCOUNT_TEST_ARTWORK_ID`. Use an existing disposable account and a dedicated mainnet artwork it does not already favorite.
+and `RARE_ACCOUNT_TEST_PRIVATE_KEY`. Use an existing disposable account that has not favorited the checked-in mainnet artwork fixture.
 The suite runs the built CLI, checks public access before login, and exercises persisted authenticated add, status, list, and removal with cleanup. It runs outside CI and fails on missing fixtures.
 
 ### Creator posts
@@ -1479,9 +1479,8 @@ Run `npm run test:messaging:e2e` manually against a non-production deployment. S
 `RARE_ACCOUNT_TEST_THIRD_PRIVATE_KEY`. Keep the first/second pair reserved for
 repeatedly declined direct requests; do not accept the request or follow the first
 account from the second. The first/third pair is used for an accepted conversation.
-Public tests also require `RARE_MESSAGING_TEST_AUCTION_ID`,
-`RARE_MESSAGING_TEST_DROP_ID`, `RARE_MESSAGING_TEST_EDITION_ADDRESS`, and
-`RARE_MESSAGING_TEST_EDITION_CHAIN_ID`.
+The public-room tests use checked-in Sepolia auction and liquid edition fixtures
+indexed on devmainnet. Each drop-room test creates and deletes its own announcement.
 
 The command runs messaging, authorization, and public notification delivery
 tests sequentially. It covers thread and member reads, image downloads, access

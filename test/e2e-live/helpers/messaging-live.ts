@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { createRareClient } from '@rareprotocol/rare-sdk';
+import { privateKeyToAccount } from 'viem/accounts';
+import { messagingAuctionId, messagingEdition } from './devmainnet-fixtures.js';
+import { downloadTestImage } from './test-image.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -54,6 +59,55 @@ export const withMessagingActors = async (operation: (owner: MessagingActor, mem
       } finally { await member.json(['auth', 'logout']); }
     } finally { await owner.json(['auth', 'logout']); }
   })));
+
+export const publicMessagingTypes = ['auction', 'drop-announcement', 'liquid-edition'] as const;
+type PublicMessagingType = typeof publicMessagingTypes[number];
+
+export const publicMessagingArguments = (type: PublicMessagingType): string[] | undefined => {
+  if (type === 'auction') return [messagingAuctionId];
+  if (type === 'liquid-edition') {
+    return ['--chain-id', messagingEdition.chainId, '--contract-address', messagingEdition.contractAddress];
+  }
+  return undefined;
+};
+
+export const withTemporaryMessagingDrop = async (
+  run: (args: string[]) => Promise<unknown>,
+  operation: (drop: { id: string; getAccessToken: () => Promise<string> }) => Promise<void>,
+): Promise<void> => {
+  const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
+  if (!isPrivateKeyString(key)) throw new Error('Invalid fixture wallet');
+  const wallet = privateKeyToAccount(key);
+  const client = createRareClient({ apiBaseUrl: messagingOrigin() });
+  await client.auth.loginWithWallet({
+    address: wallet.address,
+    chainId: 11155111,
+    signMessage: message => wallet.signMessage({ message }),
+  });
+  try {
+    const image = await client.upload(await downloadTestImage(), 'cli-public-delivery.jpg', { contentType: 'image/jpeg' });
+    await run(['auth', 'login', '--wallet', '--chain', 'sepolia']);
+    const drop = z.object({ id: z.string() }).parse(await run([
+      'drops', 'create', '--headline', `CLI public messaging ${randomUUID()}`,
+      '--description', 'Temporary live messaging fixture',
+      '--starts-at', new Date(Date.now() + 86400000).toISOString(), '--image-url', image.url,
+    ]));
+    try {
+      await operation({
+        id: drop.id,
+        getAccessToken: async () => {
+          const session = await client.auth.getSession();
+          if (!session) throw new Error('Missing ordinary fixture session');
+          return session.accessToken;
+        },
+      });
+    } finally {
+      await run(['drops', 'delete', drop.id]);
+    }
+  } finally {
+    await client.auth.logout();
+  }
+};
 
 /** Only explicit public-sender cooldown errors are retried, with the same arguments. */
 export const retryPublicSend = async (run: (args: string[]) => Promise<CliResult>, args: string[], retries = 2): Promise<CliResult> => {

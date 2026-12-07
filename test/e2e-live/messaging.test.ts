@@ -1,4 +1,6 @@
-import { retryPublicSend } from './helpers/messaging-live.js';
+import {
+  publicMessagingArguments, publicMessagingTypes, retryPublicSend, withTemporaryMessagingDrop,
+} from './helpers/messaging-live.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +14,7 @@ const setup = async (temporary: string, key: string, apiUrl: string): Promise<(a
   const home = await realpath(temporary);
   const directory = join(home, '.rare');
   await mkdir(directory, { mode: 0o700 });
-  await writeFile(join(directory, 'config.json'), JSON.stringify({ defaultChain: 'mainnet', chains: { mainnet: { privateKey: key } } }), { mode: 0o600 });
+  await writeFile(join(directory, 'config.json'), JSON.stringify({ defaultChain: 'mainnet', chains: { mainnet: { privateKey: key }, sepolia: { privateKey: key } } }), { mode: 0o600 });
   return (args: string[]): Promise<CliResult> => runCli(['--json', ...args], { home, env: { RARE_API_URL: apiUrl, RARE_AUTH_STORAGE: 'file', RARE_AUTH_DIRECTORY: join(directory, 'auth') }, timeoutMs: 45_000 });
 };
 const conversation = z.object({ id: z.string().uuid() });
@@ -100,17 +102,12 @@ const publicSentMessage = z.object({ id: z.string().uuid(), type: z.literal('use
 const publicMessages = z.object({ messages: z.array(z.object({ id: z.string().uuid(), type: z.enum(['user', 'system']), body: z.string(), reactions: z.array(z.object({ emoji: z.string(), count: z.number(), reacted: z.boolean() })), collapsed: z.boolean(), reported: z.boolean() })) });
 
 describe('public contextual chats through the built CLI', () => {
-  it.each([
-    { type: 'auction', env: 'RARE_MESSAGING_TEST_AUCTION_ID' },
-    { type: 'drop-announcement', env: 'RARE_MESSAGING_TEST_DROP_ID' },
-    { type: 'liquid-edition', env: 'RARE_MESSAGING_TEST_EDITION_ADDRESS' },
-  ])('resolves $type anonymously and round-trips an authenticated user message', async ({ type, env }) => {
+  it.each(publicMessagingTypes)('resolves %s anonymously and round-trips an authenticated user message', async type => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/') throw new Error('Use a non-production HTTPS API origin');
     const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
     if (!isPrivateKeyString(key)) throw new Error('Use an existing dedicated test wallet');
-    const resolveArgs = type === 'liquid-edition' ? ['--chain-id', required('RARE_MESSAGING_TEST_EDITION_CHAIN_ID'), '--contract-address', required(env)] : [required(env)];
-    await withTempHome(async temporary => {
+    const exercise = async (resolveArgs: string[]): Promise<void> => withTempHome(async temporary => {
       const run = await setup(temporary, key, url.origin);
       const room = publicRoom.parse(parseJsonStdout(await run(['messaging', 'public', 'resolve', type, ...resolveArgs])));
       expect((await run(['messaging', 'public', 'history', room.id])).code).toBe(0);
@@ -169,5 +166,22 @@ describe('public contextual chats through the built CLI', () => {
         expect((await run(['auth', 'logout'])).code).toBe(0);
       }
     });
+
+    const context = publicMessagingArguments(type);
+    if (context) {
+      await exercise(context);
+    } else {
+      await withTempHome(async temporary => {
+        const owner = await setup(temporary, key, url.origin);
+        try {
+          await withTemporaryMessagingDrop(
+            async args => parseJsonStdout(await owner(args)),
+            drop => exercise([drop.id]),
+          );
+        } finally {
+          expect((await owner(['auth', 'logout'])).code).toBe(0);
+        }
+      });
+    }
   }, 300_000);
 });

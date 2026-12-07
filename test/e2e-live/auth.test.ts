@@ -1,3 +1,4 @@
+import { profileArtworkId } from './helpers/devmainnet-fixtures.js';
 import { downloadTestImage } from './helpers/test-image.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -205,11 +206,11 @@ describe('built CLI against deployed account services', () => {
         expect((await run(['profile', 'avatar', 'upload', '--file', join(directory, 'invalid.png')])).code).not.toBe(0);
 
         const patchFile = join(directory, 'profile-patch.json');
-        await writeFile(patchFile, JSON.stringify({ profile: { fullName: profileName, mastheadUniversalTokenId: required('RARE_ACCOUNT_TEST_ARTWORK_ID') } }));
+        await writeFile(patchFile, JSON.stringify({ profile: { fullName: profileName, mastheadUniversalTokenId: profileArtworkId } }));
         expect(parseJsonStdout(await run(['profile', 'update', '--file', patchFile]))).toMatchObject({
-          email, profile: { fullName: profileName, bio: profileBio, mastheadUniversalTokenId: required('RARE_ACCOUNT_TEST_ARTWORK_ID') },
+          email, profile: { fullName: profileName, bio: profileBio, mastheadUniversalTokenId: profileArtworkId },
         });
-        expect(parseJsonStdout(await run(['profile', 'get']))).toMatchObject({ email, profile: { fullName: profileName, bio: profileBio, mastheadUniversalTokenId: required('RARE_ACCOUNT_TEST_ARTWORK_ID') } });
+        expect(parseJsonStdout(await run(['profile', 'get']))).toMatchObject({ email, profile: { fullName: profileName, bio: profileBio, mastheadUniversalTokenId: profileArtworkId } });
         expect(parseJsonStdout(await run(['profile', 'update', '--clear-avatar', '--clear-masthead']))).toMatchObject({
           profile: { avatar: '', mastheadUniversalTokenId: '' },
         });
