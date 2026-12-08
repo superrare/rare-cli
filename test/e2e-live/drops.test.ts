@@ -1,8 +1,8 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { downloadTestImage } from './helpers/test-image.js';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRareClient, type RareUpload } from '@rareprotocol/rare-sdk';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { privateKeyToAccount } from 'viem/accounts';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
@@ -20,8 +20,7 @@ describe('drops through the built CLI and deployed services', () => {
   it('creates, reads publicly, updates only supplied fields and rejects another account’s mutations', async () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('Use a non-production HTTPS API origin');
-    const privateKey = required('RARE_ACCOUNT_TEST_PRIVATE_KEY'); const secondKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(privateKey) || !isPrivateKeyString(secondKey)) throw new Error('Use dedicated test wallet keys');
+    const privateKey = accountFixturePrivateKey('owner'); const secondKey = accountFixturePrivateKey('recipient');
     const wallet = privateKeyToAccount(privateKey);
     expect(wallet.address.toLowerCase()).not.toBe(privateKeyToAccount(secondKey).address.toLowerCase());
     // The generic uploader has no CLI command. Seed a real image through the SDK;

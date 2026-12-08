@@ -1,10 +1,12 @@
-import { retryPublicSend } from './helpers/messaging-live.js';
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
+import {
+  publicMessagingArguments, publicMessagingTypes, retryPublicSend, withTemporaryMessagingDrop,
+} from './helpers/messaging-live.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { parseJsonStdout, runCli, withTempHome, type CliResult } from '../helpers/cli.js';
 
 const required = (name: string): string => { const value = process.env[name]; if (!value) throw new Error(`Missing ${name}`); return value; };
@@ -12,7 +14,7 @@ const setup = async (temporary: string, key: string, apiUrl: string): Promise<(a
   const home = await realpath(temporary);
   const directory = join(home, '.rare');
   await mkdir(directory, { mode: 0o700 });
-  await writeFile(join(directory, 'config.json'), JSON.stringify({ defaultChain: 'mainnet', chains: { mainnet: { privateKey: key } } }), { mode: 0o600 });
+  await writeFile(join(directory, 'config.json'), JSON.stringify({ defaultChain: 'mainnet', chains: { mainnet: { privateKey: key }, sepolia: { privateKey: key } } }), { mode: 0o600 });
   return (args: string[]): Promise<CliResult> => runCli(['--json', ...args], { home, env: { RARE_API_URL: apiUrl, RARE_AUTH_STORAGE: 'file', RARE_AUTH_DIRECTORY: join(directory, 'auth') }, timeoutMs: 45_000 });
 };
 const conversation = z.object({ id: z.string().uuid() });
@@ -24,9 +26,8 @@ describe('durable messaging through the built CLI and deployed services', () => 
   it('protects private history and supports retries, replies, edits, reactions and notification preferences', async () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash) throw new Error('Use a non-production HTTPS API origin');
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    const secondKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(key) || !isPrivateKeyString(secondKey) || key === secondKey) throw new Error('Use two distinct existing test wallet keys');
+    const key = accountFixturePrivateKey('owner');
+    const secondKey = accountFixturePrivateKey('recipient');
     await withTempHome(async first => withTempHome(async second => {
       const owner = await setup(first, key, url.origin);
       const outsider = await setup(second, secondKey, url.origin);
@@ -100,17 +101,11 @@ const publicSentMessage = z.object({ id: z.string().uuid(), type: z.literal('use
 const publicMessages = z.object({ messages: z.array(z.object({ id: z.string().uuid(), type: z.enum(['user', 'system']), body: z.string(), reactions: z.array(z.object({ emoji: z.string(), count: z.number(), reacted: z.boolean() })), collapsed: z.boolean(), reported: z.boolean() })) });
 
 describe('public contextual chats through the built CLI', () => {
-  it.each([
-    { type: 'auction', env: 'RARE_MESSAGING_TEST_AUCTION_ID' },
-    { type: 'drop-announcement', env: 'RARE_MESSAGING_TEST_DROP_ID' },
-    { type: 'liquid-edition', env: 'RARE_MESSAGING_TEST_EDITION_ADDRESS' },
-  ])('resolves $type anonymously and round-trips an authenticated user message', async ({ type, env }) => {
+  it.each(publicMessagingTypes)('resolves %s anonymously and round-trips an authenticated user message', async type => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/') throw new Error('Use a non-production HTTPS API origin');
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    if (!isPrivateKeyString(key)) throw new Error('Use an existing dedicated test wallet');
-    const resolveArgs = type === 'liquid-edition' ? ['--chain-id', required('RARE_MESSAGING_TEST_EDITION_CHAIN_ID'), '--contract-address', required(env)] : [required(env)];
-    await withTempHome(async temporary => {
+    const key = accountFixturePrivateKey('owner');
+    const exercise = async (resolveArgs: string[]): Promise<void> => withTempHome(async temporary => {
       const run = await setup(temporary, key, url.origin);
       const room = publicRoom.parse(parseJsonStdout(await run(['messaging', 'public', 'resolve', type, ...resolveArgs])));
       expect((await run(['messaging', 'public', 'history', room.id])).code).toBe(0);
@@ -144,7 +139,7 @@ describe('public contextual chats through the built CLI', () => {
         expect((await run(['messaging', 'react', room.id, sent.id, '❤️', '--remove'])).code).toBe(0);
         expect(publicMessages.parse(parseJsonStdout(await run(['messaging', 'public', 'history', room.id]))).messages.find(row => row.id === sent.id)?.reactions.some(reaction => reaction.emoji === '❤️')).toBe(false);
         await withTempHome(async second => {
-          const reporter = await setup(second, required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY'), url.origin);
+          const reporter = await setup(second, accountFixturePrivateKey('recipient'), url.origin);
           expect((await reporter(['auth', 'login', '--wallet', '--chain', 'mainnet'])).code).toBe(0);
           const joined = z.object({ id: z.string().uuid() }).parse(parseJsonStdout(await reporter(['messaging', 'public', 'send', room.id, '--body', 'CLI report-and-hide fixture'])));
           try {
@@ -169,5 +164,22 @@ describe('public contextual chats through the built CLI', () => {
         expect((await run(['auth', 'logout'])).code).toBe(0);
       }
     });
+
+    const context = publicMessagingArguments(type);
+    if (context) {
+      await exercise(context);
+    } else {
+      await withTempHome(async temporary => {
+        const owner = await setup(temporary, key, url.origin);
+        try {
+          await withTemporaryMessagingDrop(
+            async args => parseJsonStdout(await owner(args)),
+            drop => exercise([drop.id]),
+          );
+        } finally {
+          expect((await owner(['auth', 'logout'])).code).toBe(0);
+        }
+      });
+    }
   }, 300_000);
 });
