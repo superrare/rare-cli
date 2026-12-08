@@ -1,7 +1,7 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRareClient } from '@rareprotocol/rare-sdk';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { createPublicClient, http } from 'viem';
 import { mainnet } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -17,9 +17,8 @@ describe('user follows through the built CLI and deployed services', () => {
   it('reads all public selectors without signing in, then follows and unfollows using persisted credentials', async () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('Use a non-production HTTPS API origin');
-    const privateKey = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    const secondKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(privateKey) || !isPrivateKeyString(secondKey)) throw new Error('Use dedicated test wallet keys');
+    const privateKey = accountFixturePrivateKey('owner');
+    const secondKey = accountFixturePrivateKey('recipient');
     const owner = privateKeyToAccount(privateKey);
     const target = privateKeyToAccount(secondKey);
     expect(owner.address.toLowerCase()).not.toBe(target.address.toLowerCase());

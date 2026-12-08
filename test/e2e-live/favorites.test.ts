@@ -1,9 +1,9 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { profileArtworkId } from './helpers/devmainnet-fixtures.js';
 import { z } from 'zod';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRareClient } from '@rareprotocol/rare-sdk';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { parseJsonStdout, runCli, withTempHome, type CliResult } from '../helpers/cli.js';
@@ -20,8 +20,7 @@ describe('authenticated artwork favorites through the built CLI and deployed ser
     const id = profileArtworkId;
     const [, contract, tokenId] = id.split('-');
     if (contract === undefined || tokenId === undefined) throw new Error('Invalid mainnet artwork fixture');
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    if (!isPrivateKeyString(key)) throw new Error('Use a dedicated test wallet key');
+    const key = accountFixturePrivateKey('owner');
     const owner = privateKeyToAccount(key);
     const account = createRareClient({ apiBaseUrl: url.origin });
     await withTempHome(async temporary => {

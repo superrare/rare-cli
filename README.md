@@ -1351,13 +1351,12 @@ The auth/profile E2E suite runs the built CLI against deployed non-production Ra
 ```bash
 export RARE_ACCOUNT_TEST_API_URL=https://your-feature-rare-api.example
 export RARE_ACCOUNT_TEST_CONNECT_URL=https://your-feature-connect.example
-export RARE_ACCOUNT_TEST_PRIVATE_KEY=... # dedicated, unfunded wallet with an existing SuperRare account
 npm run test:auth:e2e
 ```
 
 The suite also denies a device request and verifies that the CLI cannot sign in or read a profile afterward. It checks that Connect rejects missing or invalid CSRF tokens and a foreign Origin before completing a legitimate approval. Approval uses real HTTP and wallet signatures, not the Reown browser UI.
 
-This command fails if required services or configuration are missing. The default `npm test` remains local. Native keychain testing remains separate.
+Account live tests resolve the checked-in devmainnet test accounts from `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS`. This command fails if required services or configuration are missing. The default `npm test` remains local. Native keychain testing remains separate.
 
 ## License
 
@@ -1395,8 +1394,7 @@ rare nft favorite-count --contract 0xb932a70a57673d89f4acffbe830e8ed7f75fb9e0 --
 The count is public. Every `favorites` command uses your saved account session and an existing SuperRare account.
 Lists include artwork identifiers, favorite timestamps, names, and page metadata. There is no command that lists another account's favorites or people who favorited an artwork.
 
-Run `npm run test:favorites:e2e` manually against deployed test services. Set `RARE_ACCOUNT_TEST_API_URL`,
-and `RARE_ACCOUNT_TEST_PRIVATE_KEY`. Use an existing disposable account that has not favorited the checked-in mainnet artwork fixture.
+Run `npm run test:favorites:e2e` manually against deployed test services with `RARE_ACCOUNT_TEST_API_URL` and the existing wallet pools. The account fixture starts without a favorite on the checked-in artwork.
 The suite runs the built CLI, checks public access before login, and exercises persisted authenticated add, status, list, and removal with cleanup. It runs outside CI and fails on missing fixtures.
 
 ### Creator posts
@@ -1428,9 +1426,7 @@ rare posts delete 123
 Favorite lists belong to the signed-in account. Deletion is limited to your own content.
 
 Run `npm run test:posts:e2e` manually after deploying the creator-post routes. Set
-`RARE_ACCOUNT_TEST_API_URL` to a non-production HTTPS API origin and
-`RARE_ACCOUNT_TEST_PRIVATE_KEY` / `RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY` to two distinct,
-unfunded test wallets with existing SuperRare accounts. The suite uses the built CLI and
+`RARE_ACCOUNT_TEST_API_URL` to a non-production HTTPS API origin. The suite resolves the account fixtures from the existing wallet pools and uses the built CLI and
 deployed services, removes its posts and comments, and revokes its sessions. It is not a CI job.
 
 ### Drop announcements and calendar
@@ -1445,7 +1441,7 @@ rare drops delete 42
 
 Reads are public. Calendar windows are at most 30 days. Use `--address`, `--username` or `--user-id` to filter a creator. Create and update require an existing account and preserve the website's artist rule: approved SuperRare artists on mainnet, with the existing Sepolia/Base Sepolia exception. Deletion requires ownership. Images must be PNG, JPEG, GIF or WebP URLs returned by the shared uploader. Omitted update fields remain unchanged.
 
-Run `npm run test:drops:e2e` manually after deploying the new routes. Configure `RARE_ACCOUNT_TEST_API_URL` and two distinct existing test accounts through `RARE_ACCOUNT_TEST_PRIVATE_KEY` and `RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY`. The suite signs in on Sepolia, seeds an image through the live SDK uploader and exercises announcement operations through the built CLI. It deletes its announcements afterward, fails on missing prerequisites, and does not run in CI.
+Run `npm run test:drops:e2e` manually after deploying the new routes. Configure `RARE_ACCOUNT_TEST_API_URL` and the existing wallet pools. The suite signs in on Sepolia, seeds an image through the live SDK uploader and exercises announcement operations through the built CLI. It deletes its announcements afterward, fails on missing prerequisites, and does not run in CI.
 
 ### Durable messaging
 
@@ -1474,11 +1470,10 @@ Edits do not require a version number. Use `--expected-version <number>` when ed
 Text accepts `--body` or `--body-file`. Repeat `--mention`, `--attachment` or `--invite` for each account or attachment. Direct, group and send commands generate client UUIDs. For retries, supply the original `--client-message-id` or group `--client-operation-id` with the same payload. Run `rare messaging --help` for read markers, invitations, moderation, previews and image commands.
 
 Run `npm run test:messaging:e2e` manually against a non-production deployment. Set
-`RARE_ACCOUNT_TEST_API_URL` and three distinct existing test-account keys:
-`RARE_ACCOUNT_TEST_PRIVATE_KEY`, `RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY`, and
-`RARE_ACCOUNT_TEST_THIRD_PRIVATE_KEY`. Keep the first/second pair reserved for
-repeatedly declined direct requests; do not accept the request or follow the first
-account from the second. The first/third pair is used for an accepted conversation.
+`RARE_ACCOUNT_TEST_API_URL` and the existing wallet pools. The checked-in owner
+and recipient fixtures exercise repeatedly declined direct requests. The
+recipient must keep the request declined and must not follow the owner. The
+owner and peer fixtures exercise an accepted conversation.
 The public-room tests use checked-in Sepolia auction and liquid edition fixtures
 indexed on devmainnet. Each drop-room test creates and deletes its own announcement.
 

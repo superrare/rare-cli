@@ -1,3 +1,4 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import {
   publicMessagingArguments, publicMessagingTypes, retryPublicSend, withTemporaryMessagingDrop,
 } from './helpers/messaging-live.js';
@@ -6,7 +7,6 @@ import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { parseJsonStdout, runCli, withTempHome, type CliResult } from '../helpers/cli.js';
 
 const required = (name: string): string => { const value = process.env[name]; if (!value) throw new Error(`Missing ${name}`); return value; };
@@ -26,9 +26,8 @@ describe('durable messaging through the built CLI and deployed services', () => 
   it('protects private history and supports retries, replies, edits, reactions and notification preferences', async () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash) throw new Error('Use a non-production HTTPS API origin');
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    const secondKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(key) || !isPrivateKeyString(secondKey) || key === secondKey) throw new Error('Use two distinct existing test wallet keys');
+    const key = accountFixturePrivateKey('owner');
+    const secondKey = accountFixturePrivateKey('recipient');
     await withTempHome(async first => withTempHome(async second => {
       const owner = await setup(first, key, url.origin);
       const outsider = await setup(second, secondKey, url.origin);
@@ -105,8 +104,7 @@ describe('public contextual chats through the built CLI', () => {
   it.each(publicMessagingTypes)('resolves %s anonymously and round-trips an authenticated user message', async type => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/') throw new Error('Use a non-production HTTPS API origin');
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    if (!isPrivateKeyString(key)) throw new Error('Use an existing dedicated test wallet');
+    const key = accountFixturePrivateKey('owner');
     const exercise = async (resolveArgs: string[]): Promise<void> => withTempHome(async temporary => {
       const run = await setup(temporary, key, url.origin);
       const room = publicRoom.parse(parseJsonStdout(await run(['messaging', 'public', 'resolve', type, ...resolveArgs])));
@@ -141,7 +139,7 @@ describe('public contextual chats through the built CLI', () => {
         expect((await run(['messaging', 'react', room.id, sent.id, '❤️', '--remove'])).code).toBe(0);
         expect(publicMessages.parse(parseJsonStdout(await run(['messaging', 'public', 'history', room.id]))).messages.find(row => row.id === sent.id)?.reactions.some(reaction => reaction.emoji === '❤️')).toBe(false);
         await withTempHome(async second => {
-          const reporter = await setup(second, required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY'), url.origin);
+          const reporter = await setup(second, accountFixturePrivateKey('recipient'), url.origin);
           expect((await reporter(['auth', 'login', '--wallet', '--chain', 'mainnet'])).code).toBe(0);
           const joined = z.object({ id: z.string().uuid() }).parse(parseJsonStdout(await reporter(['messaging', 'public', 'send', room.id, '--body', 'CLI report-and-hide fixture'])));
           try {

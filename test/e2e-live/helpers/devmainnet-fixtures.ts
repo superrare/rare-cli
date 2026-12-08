@@ -7,3 +7,10 @@ export const messagingEdition = {
   chainId: '11155111',
   contractAddress: '0x257264fed530aec432133d75bb89211b45215727',
 };
+
+// Stable, registered CLI QA accounts from the existing seller and buyer pools.
+export const accountFixtureAddresses = {
+  owner: '0x84e4c2be4047406d05b2f7963a1598fb3465a324',
+  recipient: '0x267d322dc08edea0adfab0ea5d3c873692c18127',
+  peer: '0xb316d66c540e112e79e65c169751b3ae74bace03',
+};

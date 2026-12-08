@@ -1,10 +1,10 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { parseJsonStdout, runCli, withTempHome, type CliResult } from '../helpers/cli.js';
 const required = (name: string): string => { const value = process.env[name]; if (!value) throw new Error(`Missing ${name}`); return value; };
 const notificationSchema = z.object({ id: z.string(), category: z.string(), notificationId: z.string(), payload: z.record(z.string(), z.unknown()), readAt: z.string().nullable() });
@@ -28,8 +28,7 @@ describe('notifications through the built CLI and deployed services', () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('Use a non-production HTTPS API origin');
     expect((await fetch(`${url.origin}/v1/me/notifications`)).status, 'Deploy the notification inbox routes before running this suite').toBe(401);
-    const key = required('RARE_ACCOUNT_TEST_PRIVATE_KEY'); const otherKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(key) || !isPrivateKeyString(otherKey) || key === otherKey) throw new Error('Use two distinct existing test wallet keys');
+    const key = accountFixturePrivateKey('owner'); const otherKey = accountFixturePrivateKey('recipient');
     await withTempHome(async first => withTempHome(async second => {
       const owner = await setup(first, key, url.origin); const recipient = await setup(second, otherKey, url.origin);
       expect((await recipient(['notifications', 'list'])).code).not.toBe(0);

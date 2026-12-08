@@ -1,16 +1,16 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { privateKeyToAccount } from 'viem/accounts';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { describe, expect, it } from 'vitest';
 import { parseJsonStdout, runCli, withTempHome } from '../helpers/cli.js';
 
 const apiUrl = process.env.RARE_ACCOUNT_TEST_API_URL;
-const privateKey = process.env.RARE_ACCOUNT_TEST_PRIVATE_KEY;
 
-describe.skipIf(!apiUrl || !privateKey)('deployed unified client', () => {
+describe.skipIf(!apiUrl)('deployed unified client', () => {
   it('uses one persistent account session for profile and messaging without an RPC configuration', async () => {
-    if (!apiUrl || !privateKey || !isPrivateKeyString(privateKey)) throw new Error('Supply a deployed API URL and existing test wallet key');
+    if (!apiUrl) throw new Error('Supply a deployed API URL');
+    const privateKey = accountFixturePrivateKey('owner');
     const origin = new URL(apiUrl);
     if (origin.protocol !== 'https:' || origin.hostname === 'api.superrare.com') throw new Error('Use a non-production HTTPS deployment');
     const wallet = privateKeyToAccount(privateKey);

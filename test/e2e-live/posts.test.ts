@@ -1,8 +1,8 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { downloadTestImage } from './helpers/test-image.js';
 import { createRareClient } from '@rareprotocol/rare-sdk';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { privateKeyToAccount } from 'viem/accounts';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
@@ -24,9 +24,8 @@ describe('creator posts through the built CLI and deployed services', () => {
   it('supports public reads, cross-account comments, private favorites and ownership-safe deletion', async () => {
     const url = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (url.protocol !== 'https:' || url.hostname === 'api.superrare.com' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new Error('Use a non-production HTTPS API origin');
-    const privateKey = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    const secondKey = required('RARE_ACCOUNT_TEST_SECOND_PRIVATE_KEY');
-    if (!isPrivateKeyString(privateKey) || !isPrivateKeyString(secondKey)) throw new Error('Use dedicated wallet keys');
+    const privateKey = accountFixturePrivateKey('owner');
+    const secondKey = accountFixturePrivateKey('recipient');
     const address = privateKeyToAccount(privateKey).address;
     expect(address.toLowerCase()).not.toBe(privateKeyToAccount(secondKey).address.toLowerCase());
     await withTempHome(async first => withTempHome(async second => {
@@ -99,8 +98,7 @@ describe('uploaded post images through the built CLI', () => {
   it('preserves the shared upload URL through create, public detail and public list', async () => {
     const apiUrl = new URL(required('RARE_ACCOUNT_TEST_API_URL'));
     if (apiUrl.protocol !== 'https:' || apiUrl.hostname === 'api.superrare.com') throw new Error('Use a non-production HTTPS API');
-    const privateKey = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    if (!isPrivateKeyString(privateKey)) throw new Error('Invalid test wallet');
+    const privateKey = accountFixturePrivateKey('owner');
     const signer = privateKeyToAccount(privateKey);
     const fixture = createRareClient({ apiBaseUrl: apiUrl.origin });
     const bytes = await downloadTestImage();

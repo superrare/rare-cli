@@ -115,18 +115,21 @@ export async function releaseLiveWallets(leases: readonly (LiveWalletLease | und
 }
 
 function livePrivateKeys(role: LiveWalletRole): `0x${string}`[] {
-  const pluralName = role === 'seller' ? 'E2E_SELLER_PRIVATE_KEYS' : 'E2E_BUYER_PRIVATE_KEYS';
-  const rawPool = process.env[pluralName];
-  const rawKeys = rawPool === undefined || rawPool.trim() === ''
-    ? []
-    : rawPool.split(/[\s,]+/).filter((value) => value.trim() !== '');
-
-  const keys = rawKeys.map((value, index) => parsePrivateKey(value, `${pluralName}[${index}]`));
+  const keys = configuredLiveWalletKeys(role);
   if (keys.length === 0) {
-    throw new Error(`${pluralName} must provide at least one 0x-prefixed private key.`);
+    throw new Error(`${walletPoolVariable(role)} must provide at least one 0x-prefixed private key.`);
   }
+  return keys;
+}
 
-  return uniqueKeys(keys);
+export function configuredLiveWalletKeys(role: LiveWalletRole): `0x${string}`[] {
+  const name = walletPoolVariable(role);
+  const rawKeys = (process.env[name] ?? '').split(/[\s,]+/).filter(Boolean);
+  return uniqueKeys(rawKeys.map((value, index) => parsePrivateKey(value, `${name}[${index}]`)));
+}
+
+function walletPoolVariable(role: LiveWalletRole): string {
+  return role === 'seller' ? 'E2E_SELLER_PRIVATE_KEYS' : 'E2E_BUYER_PRIVATE_KEYS';
 }
 
 function uniqueKeys(keys: readonly `0x${string}`[]): `0x${string}`[] {

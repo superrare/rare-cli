@@ -1,9 +1,9 @@
+import { accountFixturePrivateKey } from './helpers/account-fixtures.js';
 import { profileArtworkId } from './helpers/devmainnet-fixtures.js';
 import { downloadTestImage } from './helpers/test-image.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isPrivateKeyString } from '../../src/input-core.js';
 import { parseSiweMessage } from 'viem/siwe';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
@@ -129,8 +129,7 @@ describe('built CLI against deployed account services', () => {
   it('logs in by wallet and device, updates the profile, and revokes both sessions', async () => {
     const api = deployedOrigin('RARE_ACCOUNT_TEST_API_URL', 'api.superrare.com');
     const connect = deployedOrigin('RARE_ACCOUNT_TEST_CONNECT_URL', 'connect.superrare.com');
-    const privateKey = required('RARE_ACCOUNT_TEST_PRIVATE_KEY');
-    if (!isPrivateKeyString(privateKey)) throw new Error('Invalid dedicated test wallet key');
+    const privateKey = accountFixturePrivateKey('owner');
     const wallet = privateKeyToAccount(privateKey);
     const marker = randomUUID();
     const profileBio = `Rare CLI deployed E2E ${marker}`;
