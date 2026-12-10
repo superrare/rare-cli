@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { Command, Option } from 'commander';
 import { purchaseEligibilityCommand } from './eligibility.js';
 import { cartCatalogCommand } from './cart-catalog.js';
+import { cartDomainsCommand } from './cart-domains.js';
 import { createHostedCartCheckout } from './cart-hosted-card.js';
 import { formatUnits, type Address } from 'viem';
 import { createRareClient } from '@rareprotocol/rare-sdk/client';
@@ -67,6 +68,7 @@ type CartCheckoutOptions = ChainOptions & AccountCommandOptions & {
 export function cartCommand(): Command {
   const command = new Command('cart');
   command.addCommand(cartCatalogCommand());
+  command.addCommand(cartDomainsCommand());
   command.addCommand(purchaseEligibilityCommand());
   command.description('Create Cart listings and purchase fixed-price Cart checkouts');
   command.addCommand(cartListingCommand());

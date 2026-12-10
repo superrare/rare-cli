@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
-import { getCartAddress } from '@rareprotocol/rare-sdk/contracts';
-import { isAddress, zeroAddress } from 'viem';
+import { getCartAddress, resolveCurrency } from '@rareprotocol/rare-sdk/contracts';
+import { getAddress, isAddress, zeroAddress } from 'viem';
+import { generatePrivateKey } from 'viem/accounts';
 import { parseJsonStdout, runCli, withTempHome } from '../helpers/cli.js';
 import { createAuthStore } from '../../src/auth-storage.js';
 
@@ -18,6 +19,17 @@ const seller = '0x1111111111111111111111111111111111111111';
 const recipient = '0x2222222222222222222222222222222222222222';
 const token = '0x3333333333333333333333333333333333333333';
 const attemptId = '9ce51055-73ea-4448-9d02-57637648cefd';
+const registrationQuote = {
+  chainId: '11155111',
+  cartAddress: getCartAddress('sepolia'),
+  registry: getAddress('0xedcf2fd8c00ec8ae8d8ebdf84772db63c7d9df91'),
+  label: 'proof-of-wonder',
+  tokenId: '148678673529667834339516',
+  terms: 3,
+  recipient,
+  paymentCurrency: resolveCurrency('usdc', 'sepolia'),
+  paymentAmount: '75000000',
+};
 describe('built Cart CLI', () => {
   it('exposes the high-level Cart workflow', async () => {
     await withTempHome(async (home) => {
@@ -46,6 +58,58 @@ describe('built Cart CLI', () => {
       expect(checkoutHelp.stdout).toContain('--payment-currency <currency>');
       expect(checkoutHelp.stdout).toContain('--authorize-only');
       expect(checkoutHelp.stdout).toContain('--input <path>');
+    });
+  });
+
+  it('quotes a long domain label for the selected recipient and preserves its token ID', async () => {
+    await withTempHome(async home => {
+      await withCartApiFixture(async ({ baseUrl, request }) => {
+        const result = await runCli([
+          '--json', 'cart', 'domains', 'quote', 'Proof-Of-Wonder',
+          '--terms', '3', '--recipient', recipient, '--chain', 'sepolia', '--api-url', baseUrl,
+        ], { home });
+
+        expect(parseJsonStdout(result)).toMatchObject(registrationQuote);
+        expect(await request).toMatchObject({
+          method: 'POST',
+          pathname: '/v1/cart/domains/registration/quote',
+          searchParams: { chainId: '11155111' },
+          body: { label: 'proof-of-wonder', terms: 3, recipient },
+        });
+      });
+    });
+  });
+
+  it('requires confirmation before requesting a paid registration in JSON mode', async () => {
+    await withTempHome(async home => {
+      await withCartApiFixture(async ({ baseUrl, requests }) => {
+        const result = await runCli([
+          '--json', 'cart', 'domains', 'register', 'proof-of-wonder',
+          '--recipient', recipient, '--chain', 'sepolia', '--api-url', baseUrl,
+        ], { home });
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain('requires --yes');
+        expect(requests).toEqual([]);
+      });
+    });
+  });
+
+  it('rejects a changed domain quote before requesting a signed registration', async () => {
+    await withTempHome(async home => {
+      const configured = await runCli([
+        'configure', '--chain', 'sepolia', '--private-key', generatePrivateKey(),
+      ], { home });
+      expect(configured.code).toBe(0);
+
+      await withCartApiFixture(async ({ baseUrl, requests }) => {
+        const result = await runCli([
+          '--json', 'cart', 'domains', 'register', 'proof-of-wonder', '--terms', '3',
+          '--recipient', recipient, '--expected-payment', '74', '--yes', '--chain', 'sepolia', '--api-url', baseUrl,
+        ], { home });
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain('The quote is 75 USDC');
+        expect(requests.map(request => request.pathname)).toEqual(['/v1/cart/domains/registration/quote']);
+      });
     });
   });
 
@@ -398,6 +462,11 @@ async function handleCartApiRequest(
   const rawBody = await text(request);
   const body = rawBody.length === 0 ? undefined : JSON.parse(rawBody) as unknown;
   capture({ method: request.method, idempotencyKey: request.headers['idempotency-key'], pathname: url.pathname, searchParams: Object.fromEntries(url.searchParams), body, authorization: request.headers.authorization });
+  if (request.method === 'POST' && url.pathname === '/v1/cart/domains/registration/quote') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: registrationQuote }));
+    return;
+  }
   if (request.method === 'POST' && url.pathname === '/v1/cart/bundles' && typeof body === 'object' && body !== null) {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: { kind: 'ALL_REQUIRED', ...body } }));

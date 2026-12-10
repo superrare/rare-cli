@@ -5,6 +5,7 @@ These suites invoke the built CLI against a deployed Rare API and Sepolia. They 
 | Happy path | Live suite |
 | --- | --- |
 | Free ERC-721 transfer plus mint, purchase notifications, private order history | `cart-free.test.ts` |
+| Three-term domain registration, long token ID, one ERC-721 mint, and indexed Cart receipt | `cart-domain-registration.test.ts` |
 | Product/variant discovery, pagination, draft visibility and archive removal | `cart-catalog.test.ts` |
 | Multiple saved addresses, default switching, updates, deletion and account isolation | `shipping-addresses.test.ts` |
 | ERC-721 transfer, multi-item checkout, seller cancellation | `cart.test.ts` |
@@ -36,6 +37,19 @@ npm run test:prints:e2e
 ```
 
 These commands build and typecheck the CLI first. Selected live suites require working credentials and services; missing prerequisites are failures, not evidence of a passing deployment. Test-wallet spending checks run before payment. Run suites serially to avoid funded-wallet nonce contention.
+
+## Domain registration on Sepolia
+
+Set `RARE_DOMAIN_TEST_LABEL` to an available label of at least 14 characters
+and `RARE_API_BASE_URL` to a deployment with Cart domain registration. Use the
+usual funded Sepolia wallet fixtures. The suite buys three terms for a separate
+recipient, with a ceiling of 75 test USDC and an exact quote check before payment.
+It verifies one ERC-721 mint and the indexed three-term Cart receipt.
+
+```sh
+npm run build
+npx vitest run test/e2e-live/cart-domain-registration.test.ts --config vitest.config.ts
+```
 
 ## Recovery scope
 
