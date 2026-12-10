@@ -48,8 +48,8 @@ substring bans. This suite uses a temporary CLI home and requires no wallet.
 RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:smoke:e2e
 ```
 
-For the funded suite, also set `RARE_DOMAIN_TEST_LABEL` to a fresh name of at
-least 14 characters and point `TEST_RPC_URL` at Sepolia. Use the usual
+For the funded suite, point `TEST_RPC_URL` at Sepolia. The test generates a
+fresh long label on each run. Use the usual
 `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS` wallet fixtures. The
 buyer needs test ETH and USDC. The suite buys three terms for the separate
 recipient, caps the payment at 75 test USDC, and checks the exact quote before
@@ -57,8 +57,7 @@ payment. It verifies one ERC-721 mint, rejects another quote for the newly
 registered label, and waits for the indexed Cart receipt.
 
 ```sh
-RARE_API_BASE_URL=https://your-feature-api.example \
-  RARE_DOMAIN_TEST_LABEL=your-fresh-test-label npm run test:domains:e2e
+RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:e2e
 ```
 
 ## Recovery scope

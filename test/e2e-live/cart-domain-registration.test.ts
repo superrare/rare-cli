@@ -1,14 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import { createRareClient, type DomainRegistrationQuote, type DomainRegistrationResult } from '@rareprotocol/rare-sdk';
 import { erc721Abi, formatUnits, isAddressEqual, parseEventLogs, zeroAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { cleanupLiveFixture, createCartLiveFixture, jsonCommand, requireBuyerFixture } from './helpers/live-harness.js';
 
-const label = process.env.RARE_DOMAIN_TEST_LABEL;
 const maximumPayment = 75_000_000n;
 
-describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1' || label !== undefined)('live Cart domain registration', () => {
+describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain registration', () => {
   it('settles three terms and mints one ERC-721 to the quoted recipient', async () => {
-    if (label === undefined) throw new Error('Set RARE_DOMAIN_TEST_LABEL to an available long label.');
+    const label = `domain-checkout-e2e-${randomBytes(8).toString('hex')}`;
     const fixture = requireBuyerFixture(await createCartLiveFixture({ buyer: true }));
     try {
       if (fixture.chain !== 'sepolia') throw new Error('Domain registration E2E requires Sepolia.');
@@ -63,6 +63,7 @@ describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1' || label !== undefined)(
         tokenId: quote.tokenId,
         quantity: '3',
       });
+      console.info(`Registered ${label} in transaction ${result.txHash}, Cart order ${result.orderId}`);
     } finally {
       await cleanupLiveFixture(fixture);
     }
