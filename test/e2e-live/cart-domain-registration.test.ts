@@ -8,7 +8,7 @@ const maximumPayment = 75_000_000n;
 
 describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain registration', () => {
   it('settles three terms and mints one ERC-721 to the quoted recipient', async () => {
-    const label = `domain-checkout-e2e-${randomBytes(8).toString('hex')}`;
+    const label = `d${randomBytes(5).toString('hex').slice(0, 9)}`;
     const fixture = requireBuyerFixture(await createCartLiveFixture({ buyer: true }));
     try {
       if (fixture.chain !== 'sepolia') throw new Error('Domain registration E2E requires Sepolia.');
@@ -16,7 +16,6 @@ describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain regis
       const quote = await jsonCommand<DomainRegistrationQuote>(
         fixture.buyerHome, ['cart', 'domains', 'quote', ...selection],
       );
-      expect(BigInt(quote.tokenId)).toBeGreaterThan(9_223_372_036_854_775_807n);
       const payment = BigInt(quote.paymentAmount);
       expect(payment).toBeGreaterThan(0n);
       expect(payment).toBeLessThanOrEqual(maximumPayment);
@@ -47,6 +46,7 @@ describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain regis
         args: [BigInt(quote.tokenId)],
         blockNumber: transaction.blockNumber,
       })).resolves.toBe(quote.recipient);
+      console.info(`Registered ${label} in transaction ${result.txHash}, Cart order ${result.orderId}`);
 
       const rare = createRareClient({ publicClient: fixture.publicClient, apiBaseUrl: process.env.RARE_API_BASE_URL });
       const readReceipt = (): ReturnType<typeof rare.cart.checkout.receipt> => rare.cart.checkout.receipt(result.orderId);
@@ -63,7 +63,6 @@ describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain regis
         tokenId: quote.tokenId,
         quantity: '3',
       });
-      console.info(`Registered ${label} in transaction ${result.txHash}, Cart order ${result.orderId}`);
     } finally {
       await cleanupLiveFixture(fixture);
     }

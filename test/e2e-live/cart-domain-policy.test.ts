@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import type { DomainRegistrationQuote } from '@rareprotocol/rare-sdk';
 import { describe, expect, it } from 'vitest';
 import { parseJsonStdout, runCli, withTempHome } from '../helpers/cli.js';
@@ -20,7 +19,7 @@ async function quote(label: string): ReturnType<typeof runCli> {
 
 describe.runIf(process.env.RARE_DOMAIN_SMOKE === '1')('live Cart domain quotes', () => {
   it('quotes a long unregistered label with a full-width decimal token ID', async () => {
-    const label = `domain-cart-e2e-${randomBytes(5).toString('hex')}`;
+    const label = 'domain-cart-quote-fixture';
     const result = parseJsonStdout<DomainRegistrationQuote>(await quote(label));
     expect(result).toMatchObject({ chainId: '11155111', label, recipient, terms: 3 });
     expect(BigInt(result.tokenId)).toBeGreaterThan(signedInt64Maximum);
@@ -34,7 +33,7 @@ describe.runIf(process.env.RARE_DOMAIN_SMOKE === '1')('live Cart domain quotes',
   });
 
   it('quotes an ordinary place name that contains an ambiguous word fragment', async () => {
-    const label = `scunthorpe-${randomBytes(5).toString('hex')}`;
+    const label = 'scunthorpe';
     expect(parseJsonStdout<DomainRegistrationQuote>(await quote(label)).label).toBe(label);
   });
 });

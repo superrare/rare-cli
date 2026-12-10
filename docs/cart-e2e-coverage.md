@@ -5,7 +5,7 @@ These suites invoke the built CLI against a deployed Rare API and Sepolia. They 
 | Happy path | Live suite |
 | --- | --- |
 | Free ERC-721 transfer plus mint, purchase notifications, private order history | `cart-free.test.ts` |
-| Three-term domain registration, long token ID, one ERC-721 mint, and indexed Cart receipt | `cart-domain-registration.test.ts` |
+| Three-term domain registration, one ERC-721 mint, and indexed Cart receipt | `cart-domain-registration.test.ts` |
 | Product/variant discovery, pagination, draft visibility and archive removal | `cart-catalog.test.ts` |
 | Multiple saved addresses, default switching, updates, deletion and account isolation | `shipping-addresses.test.ts` |
 | ERC-721 transfer, multi-item checkout, seller cancellation | `cart.test.ts` |
@@ -41,15 +41,16 @@ These commands build and typecheck the CLI first. Selected live suites require w
 ## Domain registration on Sepolia
 
 Set `RARE_API_BASE_URL` to a feature deployment with Cart domain registration.
-Run the CLI smoke suite to verify long-name quotes, exact holds, and hyphen-folded
-substring bans. This suite uses a temporary CLI home and requires no wallet.
+Run the CLI smoke suite to verify a quote with a token ID above signed int64,
+exact holds, and hyphen-folded substring bans. This suite uses a temporary CLI
+home and requires no wallet.
 
 ```sh
 RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:smoke:e2e
 ```
 
 For the funded suite, point `TEST_RPC_URL` at Sepolia. The test generates a
-fresh long label on each run. Use the usual
+fresh 10-character label on each run. Use the usual
 `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS` wallet fixtures. The
 buyer needs test ETH and USDC. The suite buys three terms for the separate
 recipient, caps the payment at 75 test USDC, and checks the exact quote before
