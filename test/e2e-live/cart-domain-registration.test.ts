@@ -6,7 +6,7 @@ import { cleanupLiveFixture, createCartLiveFixture, jsonCommand, requireBuyerFix
 const label = process.env.RARE_DOMAIN_TEST_LABEL;
 const maximumPayment = 75_000_000n;
 
-describe.runIf(label !== undefined)('live Cart domain registration', () => {
+describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1' || label !== undefined)('live Cart domain registration', () => {
   it('settles three terms and mints one ERC-721 to the quoted recipient', async () => {
     if (label === undefined) throw new Error('Set RARE_DOMAIN_TEST_LABEL to an available long label.');
     const fixture = requireBuyerFixture(await createCartLiveFixture({ buyer: true }));
@@ -28,6 +28,9 @@ describe.runIf(label !== undefined)('live Cart domain registration', () => {
       ], 300_000);
       expect(result).toMatchObject({ tokenId: quote.tokenId, recipient: quote.recipient, terms: 3 });
       expect(Date.parse(result.expiresAt)).toBeGreaterThan(Date.now());
+      await expect(jsonCommand<DomainRegistrationQuote>(
+        fixture.buyerHome, ['cart', 'domains', 'quote', ...selection],
+      )).rejects.toThrow('This name is unavailable for registration');
       const transaction = await fixture.publicClient.getTransactionReceipt({ hash: result.txHash });
       expect(transaction.status).toBe('success');
       const mintEvents = parseEventLogs({
@@ -50,6 +53,7 @@ describe.runIf(label !== undefined)('live Cart domain registration', () => {
       await expect.poll(async () => (await readReceipt()).status, { timeout: 180_000, interval: 2_000 }).toBe('indexed');
       const receipt = await readReceipt();
       expect(receipt.issues).toEqual([]);
+      expect(receipt.paymentAmount).toBe(quote.paymentAmount);
       expect(receipt.payer?.toLowerCase()).toBe(fixture.buyerAddress.toLowerCase());
       expect(receipt.actions).toHaveLength(1);
       expect(receipt.actions[0]).toMatchObject({

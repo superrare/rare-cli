@@ -40,15 +40,25 @@ These commands build and typecheck the CLI first. Selected live suites require w
 
 ## Domain registration on Sepolia
 
-Set `RARE_DOMAIN_TEST_LABEL` to an available label of at least 14 characters
-and `RARE_API_BASE_URL` to a deployment with Cart domain registration. Use the
-usual funded Sepolia wallet fixtures. The suite buys three terms for a separate
-recipient, with a ceiling of 75 test USDC and an exact quote check before payment.
-It verifies one ERC-721 mint and the indexed three-term Cart receipt.
+Set `RARE_API_BASE_URL` to a feature deployment with Cart domain registration.
+Run the CLI smoke suite to verify long-name quotes, exact holds, and hyphen-folded
+substring bans. This suite uses a temporary CLI home and requires no wallet.
 
 ```sh
-npm run build
-npx vitest run test/e2e-live/cart-domain-registration.test.ts --config vitest.config.ts
+RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:smoke:e2e
+```
+
+For the funded suite, also set `RARE_DOMAIN_TEST_LABEL` to a fresh name of at
+least 14 characters and point `TEST_RPC_URL` at Sepolia. Use the usual
+`E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS` wallet fixtures. The
+buyer needs test ETH and USDC. The suite buys three terms for the separate
+recipient, caps the payment at 75 test USDC, and checks the exact quote before
+payment. It verifies one ERC-721 mint, rejects another quote for the newly
+registered label, and waits for the indexed Cart receipt.
+
+```sh
+RARE_API_BASE_URL=https://your-feature-api.example \
+  RARE_DOMAIN_TEST_LABEL=your-fresh-test-label npm run test:domains:e2e
 ```
 
 ## Recovery scope
