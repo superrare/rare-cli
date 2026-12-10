@@ -22,7 +22,7 @@ const attemptId = '9ce51055-73ea-4448-9d02-57637648cefd';
 const registrationQuote = {
   chainId: '11155111',
   cartAddress: getCartAddress('sepolia'),
-  registry: getAddress('0xedcf2fd8c00ec8ae8d8ebdf84772db63c7d9df91'),
+  registry: getAddress('0x43ba6969836e2a9736EcA005b5c9f51b3c936725'),
   label: 'proof-of-wonder',
   tokenId: '148678673529667834339516',
   terms: 3,
