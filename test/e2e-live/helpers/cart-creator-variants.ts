@@ -2,9 +2,11 @@ import { writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createRareClient, type RareClient } from '@rareprotocol/rare-sdk';
-import { zeroAddress, type Address, type Hex } from 'viem';
+import { viemChains } from '@rareprotocol/rare-sdk/contracts';
+import { privateKeyToAccount } from 'viem/accounts';
+import { createWalletClient, http, zeroAddress, type Address, type Hex } from 'viem';
 import { createAuthStore } from '../../../src/auth-storage.js';
-import { jsonCommand, type LiveFixture } from './live-harness.js';
+import { jsonCommand, liveRpcUrl, type LiveFixture } from './live-harness.js';
 import type { CartApiProduct } from '@rareprotocol/rare-sdk';
 
 /** Exercise listing-time SKU creation using assets minted by this test run. */
@@ -63,10 +65,13 @@ export async function createCreatorMintProduct(live: LiveFixture, contract: Addr
   return { productId: product.id, sku: variant.sku };
 }
 
-export function createCreatorVariantClient(live: LiveFixture): RareClient {
+export function createCreatorVariantClient(live: LiveFixture, signListings = false): RareClient {
   const apiBaseUrl = live.accountApiBaseUrl;
   if (apiBaseUrl === undefined) throw new Error('Cart creator fixture requires an authenticated API deployment.');
   return createRareClient({ publicClient: live.publicClient, apiBaseUrl,
+    ...(signListings ? { walletClient: createWalletClient({
+      account: privateKeyToAccount(live.sellerWallet.privateKey), chain: viemChains[live.chain], transport: http(liveRpcUrl()),
+    }) } : {}),
     sessionStore: createAuthStore({ apiBaseUrl, authBaseUrl: `${apiBaseUrl}/auth/v2`,
       clientId: 'rare-sdk', backend: 'file', directory: join(live.sellerHome, 'auth') }),
   });

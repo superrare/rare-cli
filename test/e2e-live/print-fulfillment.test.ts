@@ -18,6 +18,10 @@ describe('Cart payment through Prodigi sandbox fulfillment', () => {
     await purchasePrintJourney(journey, undefined, 'BOTH_REQUIRED');
   }, 600_000);
 
+  it('sells an ERC-1155 mint and print together under one signed Cart root', async () => {
+    await purchasePrintJourney('single-root');
+  }, 600_000);
+
   it('lets collectors mint an ERC-1155 alone or add a print to the same checkout', async () => {
     await purchasePrintJourney('can-opener', undefined, 'PRINT_REQUIRES_NFT');
   }, 600_000);
