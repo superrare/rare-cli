@@ -4,10 +4,10 @@ import { erc721Abi, formatUnits, isAddressEqual, parseEventLogs, zeroAddress } f
 import { describe, expect, it } from 'vitest';
 import { cleanupLiveFixture, createCartLiveFixture, jsonCommand, requireBuyerFixture } from './helpers/live-harness.js';
 
-const maximumPayment = 75_000_000n;
+const maximumPayment = 750_000n;
 
 describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain registration', () => {
-  it('settles three terms and mints one ERC-721 to the quoted recipient', async () => {
+  it('registers and renews one NFT for a separate recipient through Cart', async () => {
     const label = `d${randomBytes(5).toString('hex').slice(0, 9)}`;
     const fixture = requireBuyerFixture(await createCartLiveFixture({ buyer: true }));
     try {
@@ -49,20 +49,46 @@ describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain regis
       console.info(`Registered ${label} in transaction ${result.txHash}, Cart order ${result.orderId}`);
 
       const rare = createRareClient({ publicClient: fixture.publicClient, apiBaseUrl: process.env.RARE_API_BASE_URL });
-      const readReceipt = (): ReturnType<typeof rare.cart.checkout.receipt> => rare.cart.checkout.receipt(result.orderId);
-      await expect.poll(async () => (await readReceipt()).status, { timeout: 180_000, interval: 2_000 }).toBe('indexed');
-      const receipt = await readReceipt();
-      expect(receipt.issues).toEqual([]);
-      expect(receipt.paymentAmount).toBe(quote.paymentAmount);
-      expect(receipt.payer?.toLowerCase()).toBe(fixture.buyerAddress.toLowerCase());
-      expect(receipt.actions).toHaveLength(1);
-      expect(receipt.actions[0]).toMatchObject({
-        fulfillmentKind: 5,
-        target: quote.registry.toLowerCase(),
-        recipient: quote.recipient.toLowerCase(),
-        tokenId: quote.tokenId,
-        quantity: '3',
+      const renewal = [label, '--chain', 'sepolia', '--terms', '1', '--recipient', fixture.sellerAddress];
+      await expect(rare.cart.domains.quote({
+        label, terms: 1, operation: 'renew', recipient: fixture.buyerAddress,
+      })).rejects.toThrow('Only the current holder');
+      const next = await jsonCommand<DomainRegistrationQuote>(
+        fixture.buyerHome, ['cart', 'domains', 'quote', '--renew', ...renewal],
+      );
+      expect(next).toMatchObject({
+        operation: 'renew', tokenId: quote.tokenId, paymentAmount: (payment / 3n).toString(),
+        expiry: String(Date.parse(result.expiresAt) / 1000),
       });
+      const renewed = await jsonCommand<Pick<DomainRegistrationResult, 'txHash' | 'orderId' | 'tokenId' | 'expiresAt'>>(
+        fixture.buyerHome, ['cart', 'domains', 'renew', ...renewal, '--expected-payment', formatUnits(payment / 3n, 6), '--yes'],
+        300_000,
+      );
+      console.info(`Renewed ${label} in transaction ${renewed.txHash}, Cart order ${renewed.orderId}`);
+      expect(renewed.tokenId).toBe(result.tokenId);
+      expect(Date.parse(renewed.expiresAt) - Date.parse(result.expiresAt)).toBe(86_400_000);
+      const renewalReceipt = await fixture.publicClient.getTransactionReceipt({ hash: renewed.txHash });
+      expect(parseEventLogs({
+        abi: erc721Abi, eventName: 'Transfer',
+        logs: renewalReceipt.logs.filter(log => isAddressEqual(log.address, quote.registry)),
+      })).toHaveLength(0);
+
+      await Promise.all([result, renewed].map(async ({ orderId }, index) => {
+        const readReceipt = (): ReturnType<typeof rare.cart.checkout.receipt> => rare.cart.checkout.receipt(orderId);
+        await expect.poll(async () => (await readReceipt()).status, { timeout: 360_000, interval: 5_000 }).toBe('indexed');
+        const receipt = await readReceipt();
+        expect(receipt.issues).toEqual([]);
+        expect(receipt.paymentAmount).toBe(index === 0 ? quote.paymentAmount : next.paymentAmount);
+        expect(receipt.payer?.toLowerCase()).toBe(fixture.buyerAddress.toLowerCase());
+        expect(receipt.actions).toHaveLength(1);
+        expect(receipt.actions[0]).toMatchObject({
+          fulfillmentKind: 5,
+          target: quote.registry.toLowerCase(),
+          recipient: quote.recipient.toLowerCase(),
+          tokenId: quote.tokenId,
+          quantity: index === 0 ? '3' : '1',
+        });
+      }));
     } finally {
       await cleanupLiveFixture(fixture);
     }

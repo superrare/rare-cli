@@ -511,7 +511,7 @@ the same account storage, or set `RARE_API_URL`, `RARE_AUTH_STORAGE`, and
 `RARE_AUTH_DIRECTORY`. Public checkout previews do not require login. Wallet
 configuration remains separate and controls Listing and transaction signatures.
 
-#### Register a SuperRare domain on Sepolia
+#### Register or renew a SuperRare domain on Sepolia
 
 Point the CLI at a Rare API deployment with Cart domain registration. Set
 `RARE_API_URL` to that deployment and use the same URL for `rare auth login`.
@@ -520,13 +520,15 @@ Configure a Sepolia wallet with test ETH for gas and test USDC for payment.
 ```sh
 rare cart domains quote my-gallery --chain sepolia --terms 3
 rare cart domains register my-gallery --chain sepolia --terms 3
+rare cart domains quote my-gallery --chain sepolia --renew
+rare cart domains renew my-gallery --chain sepolia
 ```
 
-Both commands default the recipient to the configured wallet. Use
+Renewals require the current holder as recipient. All three commands default the recipient to the configured wallet. Use
 `--recipient <address>` to register the name for another wallet. The quote
 reports the price and recipient before payment. Use `--json` to read the exact
 token ID and payment amount as decimal strings. For a non-interactive
-registration, `--yes` accepts the quote and permits the needed USDC approval.
+registration or renewal, `--yes` accepts the quote and permits the needed USDC approval.
 Add `--expected-payment <amount>` to require the USDC amount from a prior quote.
 
 #### Listings and checkout

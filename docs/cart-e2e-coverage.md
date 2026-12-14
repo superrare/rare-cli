@@ -5,7 +5,7 @@ These suites invoke the built CLI against a deployed Rare API and Sepolia. They 
 | Happy path | Live suite |
 | --- | --- |
 | Free ERC-721 transfer plus mint, purchase notifications, private order history | `cart-free.test.ts` |
-| Three-term domain registration, one ERC-721 mint, and indexed Cart receipt | `cart-domain-registration.test.ts` |
+| Three-term domain registration, one ERC-721 mint, renewal and indexed Cart receipts | `cart-domain-registration.test.ts` |
 | Product/variant discovery, pagination, draft visibility and archive removal | `cart-catalog.test.ts` |
 | Multiple saved addresses, default switching, updates, deletion and account isolation | `shipping-addresses.test.ts` |
 | ERC-721 transfer, multi-item checkout, seller cancellation | `cart.test.ts` |
@@ -53,9 +53,9 @@ For the funded suite, point `TEST_RPC_URL` at Sepolia. The test generates a
 fresh 10-character label on each run. Use the usual
 `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS` wallet fixtures. The
 buyer needs test ETH and USDC. The suite buys three terms for the separate
-recipient, caps the payment at 75 test USDC, and checks the exact quote before
+recipient, caps the payment at 0.75 test USDC, and checks the exact quote before
 payment. It verifies one ERC-721 mint, rejects another quote for the newly
-registered label, and waits for the indexed Cart receipt.
+registered label, renews for one term at 0.25 test USDC, and checks both indexed Cart receipts.
 
 ```sh
 RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:e2e

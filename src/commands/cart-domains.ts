@@ -16,6 +16,7 @@ import { parseCommerceUuid } from './print-input-core.js';
 type DomainOptions = ChainOptions & AccountCommandOptions & {
   terms: string;
   recipient?: string;
+  renew?: boolean;
 };
 
 type RegistrationOptions = DomainOptions & {
@@ -24,25 +25,25 @@ type RegistrationOptions = DomainOptions & {
   yes?: boolean;
 };
 
-const registrationCommand = 'rare cart domains register';
-
 export function cartDomainsCommand(): Command {
   return new Command('domains')
-    .description('Quote and register SuperRare domains through Cart')
+    .description('Quote, register and renew SuperRare domains through Cart')
     .addCommand(domainQuoteCommand())
-    .addCommand(domainRegisterCommand());
+    .addCommand(domainPurchaseCommand('register'))
+    .addCommand(domainPurchaseCommand('renew'));
 }
 
 function domainCommand(name: string): Command {
   return addChainOptions(accountCommand(name))
     .argument('<label>', 'domain label without the suffix')
     .addOption(new Option('--terms <count>', 'number of prepaid lease terms').choices(['1', '2', '3']).default('1'))
-    .option('--recipient <address>', 'registration recipient (defaults to the configured wallet)');
+    .option('--recipient <address>', 'domain holder (defaults to the configured wallet)');
 }
 
 function domainQuoteCommand(): Command {
   return domainCommand('quote')
-    .description('Get a Cart registration quote')
+    .description('Get a Cart domain quote')
+    .option('--renew', 'quote a renewal for the current holder')
     .action(async (label: string, options: DomainOptions): Promise<void> => {
       const chain = getActiveChain(options.chain, options.chainId);
       const recipient = unwrapCartCliResult(parseCartAddress(options.recipient, '--recipient')) ??
@@ -51,20 +52,22 @@ function domainQuoteCommand(): Command {
         throw new Error('rare cart domains quote requires --recipient or a configured wallet.');
       }
       const rare = createRareClient({ publicClient: getPublicClient(chain), apiBaseUrl: options.apiUrl });
-      const quote = await rare.cart.domains.quote({ label, terms: Number(options.terms), recipient });
+      const quote = await rare.cart.domains.quote({ label, terms: Number(options.terms), recipient, operation: options.renew ? 'renew' : 'register' });
       output(quote, () => { printDomainQuote(quote); });
     });
 }
 
-function domainRegisterCommand(): Command {
-  return domainCommand('register')
-    .description('Register a SuperRare domain with your wallet')
+function domainPurchaseCommand(operation: 'register' | 'renew'): Command {
+  const commandName = `rare cart domains ${operation}`;
+  const verb = operation === 'renew' ? 'Renew' : 'Register';
+  return domainCommand(operation)
+    .description(`${verb} a SuperRare domain with your wallet`)
     .option('--expected-payment <amount>', 'require this exact USDC quote before submitting')
-    .option('--idempotency-key <uuid>', 'reuse a previous registration attempt UUID v4')
+    .option('--idempotency-key <uuid>', 'reuse a previous checkout attempt UUID v4')
     .option('--yes', 'accept the quote and approve USDC if needed')
     .action(async (label: string, options: RegistrationOptions): Promise<void> => {
       if (options.yes !== true && (isJsonMode() || !process.stdin.isTTY)) {
-        throw new Error(`${registrationCommand} requires --yes in JSON or non-interactive mode.`);
+        throw new Error(`${commandName} requires --yes in JSON or non-interactive mode.`);
       }
       const configuredRecipient = unwrapCartCliResult(parseCartAddress(options.recipient, '--recipient'));
       const expectedPayment = options.expectedPayment === undefined
@@ -74,7 +77,7 @@ function domainRegisterCommand(): Command {
       const chain = getActiveChain(options.chain, options.chainId);
       const wallet = tryGetWalletClient(chain);
       if (wallet === null) {
-        throw new Error(`Configure a wallet for "${chain}" before registering a domain.`);
+        throw new Error(`Configure a wallet for "${chain}" before domain checkout.`);
       }
       const rare = createRareClient({
         publicClient: getPublicClient(chain),
@@ -86,6 +89,7 @@ function domainRegisterCommand(): Command {
       const quote = await rare.cart.domains.quote({
         label,
         terms: Number(options.terms),
+        operation,
         recipient: configuredRecipient ?? wallet.account.address,
       });
       if (expectedPayment !== undefined && BigInt(quote.paymentAmount) !== expectedPayment) {
@@ -93,19 +97,20 @@ function domainRegisterCommand(): Command {
       }
       if (options.yes !== true) {
         printDomainQuote(quote);
-        await confirmDomainQuote();
+        await confirmDomainQuote(verb);
       }
-      log(`Registration attempt: ${idempotencyKey}`);
-      const register = async (autoApprove: boolean): ReturnType<typeof rare.cart.domains.register> =>
-        rare.cart.domains.register({ quote, idempotencyKey, autoApprove });
+      log(`${verb} attempt: ${idempotencyKey}`);
+      const purchase = async (autoApprove: boolean): ReturnType<typeof rare.cart.domains.register> =>
+        rare.cart.domains[operation]({ quote, idempotencyKey, autoApprove });
       const result = await runWithPaymentApprovalConsent({
-        commandName: registrationCommand,
-        approvalMessage: 'USDC approval is required to register this domain.',
-        runWithoutApproval: async () => register(options.yes === true),
-        runWithApproval: async () => register(true),
+        commandName,
+        approvalMessage: `USDC approval is required to ${operation} this domain.`,
+        runWithoutApproval: async () => purchase(options.yes === true),
+        runWithApproval: async () => purchase(true),
       });
       if (result === undefined) return;
       output({
+        operation,
         label: result.label,
         registry: result.registry,
         tokenId: result.tokenId,
@@ -118,7 +123,7 @@ function domainRegisterCommand(): Command {
         expiresAt: result.expiresAt,
         idempotencyKey,
       }, () => {
-        console.log(`Registered ${result.label} for ${result.recipient}`);
+        console.log(`${operation === 'renew' ? 'Renewed' : 'Registered'} ${result.label} for ${result.recipient}`);
         console.log(`  Expires: ${result.expiresAt}`);
         console.log(`  Token ID: ${result.tokenId}`);
         if (result.approvalTxHash !== undefined) console.log(`  USDC approval: ${result.approvalTxHash}`);
@@ -129,7 +134,7 @@ function domainRegisterCommand(): Command {
 }
 
 function printDomainQuote(quote: DomainRegistrationQuote): void {
-  console.log(`Domain registration: ${quote.label}`);
+  console.log(`${quote.operation === 'renew' ? 'Domain renewal' : 'Domain registration'}: ${quote.label}`);
   console.log(`  Chain: ${quote.chainId}`);
   console.log(`  Recipient: ${quote.recipient}`);
   console.log(`  Terms: ${quote.terms}`);
@@ -139,10 +144,10 @@ function printDomainQuote(quote: DomainRegistrationQuote): void {
   console.log(`  Token ID: ${quote.tokenId}`);
 }
 
-async function confirmDomainQuote(): Promise<void> {
+async function confirmDomainQuote(verb: string): Promise<void> {
   const readline = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answer = (await readline.question('Register with this quote? [y/N] ')).trim().toLowerCase();
+    const answer = (await readline.question(`${verb} with this quote? [y/N] `)).trim().toLowerCase();
     if (answer !== 'y' && answer !== 'yes') throw new Error('Aborted.');
   } finally {
     readline.close();

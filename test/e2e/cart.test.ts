@@ -20,9 +20,10 @@ const recipient = '0x2222222222222222222222222222222222222222';
 const token = '0x3333333333333333333333333333333333333333';
 const attemptId = '9ce51055-73ea-4448-9d02-57637648cefd';
 const registrationQuote = {
+  generation: '0', expiry: '0', operation: 'register',
   chainId: '11155111',
   cartAddress: getCartAddress('sepolia'),
-  registry: getAddress('0x43ba6969836e2a9736EcA005b5c9f51b3c936725'),
+  registry: getAddress('0x72727a1183C1a0F96f7b0f3A56F47398158A1A88'),
   label: 'proof-of-wonder',
   tokenId: '148678673529667834339516',
   terms: 3,
@@ -80,6 +81,19 @@ describe('built Cart CLI', () => {
     });
   });
 
+  it('requests a renewal for the holder and requires explicit consent to pay', async () => {
+    await withTempHome(async home => {
+      await withCartApiFixture(async ({ baseUrl, request }) => {
+        const args = ['proof-of-wonder', '--terms', '3', '--recipient', recipient, '--chain', 'sepolia', '--api-url', baseUrl];
+        const result = await runCli(['--json', 'cart', 'domains', 'quote', '--renew', ...args], { home });
+        expect(parseJsonStdout(result)).toMatchObject({ operation: 'renew', generation: '1', expiry: '1900000000' });
+        expect(await request).toMatchObject({ body: { operation: 'renew', recipient } });
+        const denied = await runCli(['--json', 'cart', 'domains', 'renew', ...args], { home });
+        expect(denied.stderr).toContain('requires --yes');
+      });
+    });
+  });
+
   it('requires confirmation before requesting a paid registration in JSON mode', async () => {
     await withTempHome(async home => {
       await withCartApiFixture(async ({ baseUrl, requests }) => {
@@ -89,7 +103,7 @@ describe('built Cart CLI', () => {
         ], { home });
         expect(result.code).toBe(1);
         expect(result.stderr).toContain('requires --yes');
-        expect(requests).toEqual([]);
+        expect(requests()).toEqual([]);
       });
     });
   });
@@ -108,7 +122,7 @@ describe('built Cart CLI', () => {
         ], { home });
         expect(result.code).toBe(1);
         expect(result.stderr).toContain('The quote is 75 USDC');
-        expect(requests.map(request => request.pathname)).toEqual(['/v1/cart/domains/registration/quote']);
+        expect(requests().map(request => request.pathname)).toEqual(['/v1/cart/domains/registration/quote']);
       });
     });
   });
@@ -268,11 +282,11 @@ describe('built Cart CLI', () => {
         expect(parseJsonStdout(card)).toMatchObject({ attemptId, sessionKey: 'fixture-card-session' });
         const result = await runCli(['--json', 'cart', 'resume', attemptId, ...authArgs], { home });
         expect(parseJsonStdout(result)).toMatchObject({ status: 'EXECUTED', orderId: hash, receipt: { receiptStatus: 'INDEXED' } });
-        expect(requests.find(request => request.pathname === '/v1/cart/checkout/coinflow')).toMatchObject({
+        expect(requests().find(request => request.pathname === '/v1/cart/checkout/coinflow')).toMatchObject({
           idempotencyKey: attemptId,
           body: { preparationReference: attemptId, email: 'buyer@example.com' },
         });
-        expect(requests.map(request => [request.method, request.pathname])).toEqual([
+        expect(requests().map(request => [request.method, request.pathname])).toEqual([
           ['POST', '/v1/cart/checkout/preview'],
           ['POST', '/v1/cart/checkout/coinflow'],
           ['GET', `/v1/account/orders/checkout/${attemptId}`],
@@ -288,7 +302,7 @@ describe('built Cart CLI', () => {
         '--email', 'buyer@example.com', '--chain', 'sepolia', '--api-url', baseUrl]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain('checkout quote expired');
-      expect(requests.map(request => request.pathname)).toEqual(['/v1/cart/checkout/preview']);
+      expect(requests().map(request => request.pathname)).toEqual(['/v1/cart/checkout/preview']);
     }, '2020-01-01T00:00:00.000Z');
   });
 
@@ -411,15 +425,15 @@ type CartApiRequest = {
 
 async function withCartApiFixture<T>(fn: (fixture: {
   baseUrl: string;
-  requests: readonly CartApiRequest[];
+  requests: () => readonly CartApiRequest[];
   request: Promise<CartApiRequest>;
   preparationRequest: Promise<CartApiRequest>;
 }) => Promise<T>, expiresAt = '2030-01-01T00:00:00.000Z'): Promise<T> {
   const captured = new EventEmitter();
-  const requests: CartApiRequest[] = [];
+  let requests: readonly CartApiRequest[] = [];
   const server = createServer((request, response) => {
     void handleCartApiRequest(request, response, (value) => {
-      requests.push(value);
+      requests = [...requests, value];
       captured.emit('request', value);
     }, expiresAt);
   });
@@ -430,7 +444,7 @@ async function withCartApiFixture<T>(fn: (fixture: {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('Cart API fixture did not bind a TCP port.');
   try {
-    return await fn({ baseUrl: `http://127.0.0.1:${address.port}`, requests, request: waitForCartApiRequest(captured),
+    return await fn({ baseUrl: `http://127.0.0.1:${address.port}`, requests: () => requests, request: waitForCartApiRequest(captured),
       preparationRequest: waitForCartApiRequest(captured, '/v1/cart/checkout/prepare') });
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)));
@@ -464,7 +478,8 @@ async function handleCartApiRequest(
   capture({ method: request.method, idempotencyKey: request.headers['idempotency-key'], pathname: url.pathname, searchParams: Object.fromEntries(url.searchParams), body, authorization: request.headers.authorization });
   if (request.method === 'POST' && url.pathname === '/v1/cart/domains/registration/quote') {
     response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ data: registrationQuote }));
+    response.end(JSON.stringify({ data: typeof body === 'object' && body && 'operation' in body && body.operation === 'renew'
+      ? { ...registrationQuote, operation: 'renew', generation: '1', expiry: '1900000000' } : registrationQuote }));
     return;
   }
   if (request.method === 'POST' && url.pathname === '/v1/cart/bundles' && typeof body === 'object' && body !== null) {
