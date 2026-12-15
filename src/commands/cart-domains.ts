@@ -3,8 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { Command, Option } from 'commander';
 import { formatUnits } from 'viem';
 import { createRareClient, type DomainRegistrationQuote } from '@rareprotocol/rare-sdk';
-import { accountCommand, storageOptions, type AccountCommandOptions } from '../auth-cli.js';
-import { createAuthStore } from '../auth-storage.js';
+import { DEFAULT_RARE_API_BASE_URL } from '@rareprotocol/rare-sdk/data-access';
 import { getConfiguredAccountAddress, getPublicClient, tryGetWalletClient } from '../client.js';
 import { getActiveChain } from '../config.js';
 import { isJsonMode, log, output } from '../output.js';
@@ -13,7 +12,8 @@ import { parseCartAddress, parseCartAmount, unwrapCartCliResult } from './cart-c
 import { addChainOptions, type ChainOptions } from './options.js';
 import { parseCommerceUuid } from './print-input-core.js';
 
-type DomainOptions = ChainOptions & AccountCommandOptions & {
+type DomainOptions = ChainOptions & {
+  apiUrl?: string;
   terms: string;
   recipient?: string;
   renew?: boolean;
@@ -34,7 +34,8 @@ export function cartDomainsCommand(): Command {
 }
 
 function domainCommand(name: string): Command {
-  return addChainOptions(accountCommand(name))
+  return addChainOptions(new Command(name))
+    .addOption(new Option('--api-url <url>', 'Rare API base URL').default(DEFAULT_RARE_API_BASE_URL).env('RARE_API_URL'))
     .argument('<label>', 'domain label without the suffix')
     .addOption(new Option('--terms <count>', 'number of prepaid lease terms').choices(['1', '2', '3']).default('1'))
     .option('--recipient <address>', 'domain holder (defaults to the configured wallet)');
@@ -84,7 +85,6 @@ function domainPurchaseCommand(operation: 'register' | 'renew'): Command {
         walletClient: wallet.client,
         account: wallet.account.address,
         apiBaseUrl: options.apiUrl,
-        sessionStore: createAuthStore(storageOptions(options)),
       });
       const quote = await rare.cart.domains.quote({
         label,

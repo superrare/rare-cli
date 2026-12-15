@@ -514,7 +514,7 @@ configuration remains separate and controls Listing and transaction signatures.
 #### Register or renew a SuperRare domain on Sepolia
 
 Point the CLI at a Rare API deployment with Cart domain registration. Set
-`RARE_API_URL` to that deployment and use the same URL for `rare auth login`.
+`RARE_API_URL` to that deployment. Neither registration nor renewal requires `rare auth login`.
 Configure a Sepolia wallet with test ETH for gas and test USDC for payment.
 
 ```sh

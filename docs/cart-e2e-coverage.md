@@ -52,7 +52,7 @@ RARE_API_BASE_URL=https://your-feature-api.example npm run test:domains:smoke:e2
 For the funded suite, point `TEST_RPC_URL` at Sepolia. The test generates a
 fresh 10-character label on each run. Use the usual
 `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS` wallet fixtures. The
-buyer needs test ETH and USDC. The suite buys three terms for the separate
+buyer needs test ETH and USDC. Both wallets use fresh CLI homes without account login. The suite buys three terms for the separate
 recipient, caps the payment at 0.75 test USDC, and checks the exact quote before
 payment. It verifies one ERC-721 mint, rejects another quote for the newly
 registered label, renews for one term at 0.25 test USDC, and checks both indexed Cart receipts.

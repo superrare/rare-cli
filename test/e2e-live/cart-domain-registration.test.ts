@@ -2,14 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { createRareClient, type DomainRegistrationQuote, type DomainRegistrationResult } from '@rareprotocol/rare-sdk';
 import { erc721Abi, formatUnits, isAddressEqual, parseEventLogs, zeroAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { cleanupLiveFixture, createCartLiveFixture, jsonCommand, requireBuyerFixture } from './helpers/live-harness.js';
+import { cleanupLiveFixture, createLiveFixture, jsonCommand, requireBuyerFixture } from './helpers/live-harness.js';
 
 const maximumPayment = 750_000n;
 
 describe.runIf(process.env.RARE_DOMAIN_REGISTER === '1')('live Cart domain registration', () => {
-  it('registers and renews one NFT for a separate recipient through Cart', async () => {
+  it('registers and renews one NFT for a separate recipient without a Rare API session', async () => {
+    if (!process.env.RARE_API_BASE_URL) throw new Error('Set RARE_API_BASE_URL to the feature API.');
     const label = `d${randomBytes(5).toString('hex').slice(0, 9)}`;
-    const fixture = requireBuyerFixture(await createCartLiveFixture({ buyer: true }));
+    const fixture = requireBuyerFixture(await createLiveFixture({ buyer: true }));
     try {
       if (fixture.chain !== 'sepolia') throw new Error('Domain registration E2E requires Sepolia.');
       const selection = [label, '--chain', 'sepolia', '--terms', '3', '--recipient', fixture.sellerAddress];
