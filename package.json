@@ -98,7 +98,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@napi-rs/keyring": "2.1.0",
-    "@rareprotocol/rare-sdk": "github:superrare/rare-sdk#6c7dc33c2a42cd52b35259a75de40c85e627eea4",
+    "@rareprotocol/rare-sdk": "github:superrare/rare-sdk#f3d7e9a41e6f454be2fb7e21714220f721a46848",
     "commander": "12.1.0",
     "viem": "2.54.6",
     "zod": "^4.4.3"
