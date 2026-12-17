@@ -8,7 +8,7 @@ import { getConfiguredAccountAddress, getPublicClient, tryGetWalletClient } from
 import { getActiveChain } from '../config.js';
 import { isJsonMode, log, output } from '../output.js';
 import { runWithPaymentApprovalConsent } from './approval-consent.js';
-import { parseCartAddress, parseCartAmount, unwrapCartCliResult } from './cart-core.js';
+import { domainSettlement, parseCartAddress, parseCartAmount, unwrapCartCliResult } from './cart-core.js';
 import { addChainOptions, type ChainOptions } from './options.js';
 import { parseCommerceUuid } from './print-input-core.js';
 
@@ -101,7 +101,10 @@ function domainPurchaseCommand(operation: 'register' | 'renew'): Command {
       }
       log(`${verb} attempt: ${idempotencyKey}`);
       const purchase = async (autoApprove: boolean): ReturnType<typeof rare.cart.domains.register> =>
-        rare.cart.domains[operation]({ quote, idempotencyKey, autoApprove });
+        rare.cart.domains[operation]({
+          quote, idempotencyKey, autoApprove,
+          onSubmitted: (hash) => { log(`Submitted transaction: ${hash}`); },
+        });
       const result = await runWithPaymentApprovalConsent({
         commandName,
         approvalMessage: `USDC approval is required to ${operation} this domain.`,
@@ -109,25 +112,27 @@ function domainPurchaseCommand(operation: 'register' | 'renew'): Command {
         runWithApproval: async () => purchase(true),
       });
       if (result === undefined) return;
+      const settlement = domainSettlement(result);
       output({
-        operation,
+        requestedOperation: settlement.requestedOperation,
+        operation: settlement.operation,
         label: result.label,
         registry: result.registry,
         tokenId: result.tokenId,
         terms: result.terms,
         recipient: result.recipient,
-        txHash: result.txHash,
+        txHash: result.receipt.transactionHash,
         blockNumber: result.receipt.blockNumber.toString(),
         approvalTxHash: result.approvalTxHash ?? null,
         orderId: result.orderId,
         expiresAt: result.expiresAt,
         idempotencyKey,
       }, () => {
-        console.log(`${operation === 'renew' ? 'Renewed' : 'Registered'} ${result.label} for ${result.recipient}`);
+        console.log(`${settlement.title} ${result.label} for ${result.recipient}`);
         console.log(`  Expires: ${result.expiresAt}`);
         console.log(`  Token ID: ${result.tokenId}`);
         if (result.approvalTxHash !== undefined) console.log(`  USDC approval: ${result.approvalTxHash}`);
-        console.log(`  Transaction: ${result.txHash}`);
+        console.log(`  Transaction: ${result.receipt.transactionHash}`);
         console.log(`  Order: ${result.orderId}`);
       });
     });

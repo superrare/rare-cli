@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cartFulfillmentKinds, type CartSellerFulfillmentKind, type CartSplit } from '@rareprotocol/rare-sdk';
+import { cartFulfillmentKinds, type CartSellerFulfillmentKind, type CartSplit, type DomainRegistrationResult } from '@rareprotocol/rare-sdk';
 import { getAddress, isAddress, isAddressEqual, isHex, maxUint256, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
 
 export type CartCliResult<T> =
@@ -363,4 +363,16 @@ function parseJsonDocument(content: string): CartCliResult<unknown> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+type DomainOutcome = Pick<DomainRegistrationResult, 'operation' | 'requestedOperation'>;
+
+export function domainSettlement(result: DomainOutcome): DomainOutcome & { title: string } {
+  const { operation, requestedOperation } = result;
+  const title = operation === 'register' ? 'Registered' : 'Renewed';
+  return {
+    operation,
+    requestedOperation,
+    title: requestedOperation === operation ? title : 'Renewed (registration extended an existing lease)',
+  };
 }

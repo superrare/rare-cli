@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zeroAddress } from 'viem';
 import {
+  domainSettlement,
   parseCartAmount,
   parseCartListingFile,
   parseCartListingSelections,
@@ -210,5 +211,18 @@ describe('Cart CLI input planning', () => {
     expect(parseCartListingSelections([`${listingA}=0`]).isValid).toBe(false);
     expect(parseCartListingFile(JSON.stringify({ deadline: '2030-01-01T00:00:00.000Z',
       listings: [{ sku, settlementCurrency: 'USDC', unitPrice: '0', quantity: '0' }] })).isValid).toBe(false);
+  });
+});
+
+describe('Cart domain settlement', () => {
+  it('reports the actual event when a registration extended the lease', () => {
+    const result = domainSettlement({ requestedOperation: 'register', operation: 'renew' });
+    expect(result).toMatchObject({ requestedOperation: 'register', operation: 'renew' });
+    expect(result.title).toContain('Renewed');
+  });
+
+  it('preserves ordinary registration and renewal output', () => {
+    expect(domainSettlement({ requestedOperation: 'register', operation: 'register' }).title).toBe('Registered');
+    expect(domainSettlement({ requestedOperation: 'renew', operation: 'renew' }).title).toBe('Renewed');
   });
 });
