@@ -1,5 +1,6 @@
 import { hashCartListingRoot } from '@rareprotocol/rare-sdk/utils';
 import { cartFulfillmentKinds } from '@rareprotocol/rare-sdk';
+import { verifyPrintAuctionReturn } from './print-auction.js';
 import { assertSepoliaPrintMarkup } from './print-markup.js';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { readCollaboratorBalance, verifyPrintSplits } from './cart-print-splits.js';
@@ -49,6 +50,16 @@ export async function purchasePrintJourney(
       const isEditionHolder = journey === 'edition-holder';
       const isEdition = isCanOpener || journey === 'edition-transfer' || isEditionHolder;
       const includesNft = journey === 'mixed' || isCanOpener || journey === 'edition-transfer';
+      const publishNft = async (sku: Hex): Promise<Hex> => {
+        const terms = join(fixture.tempDir, 'nft-listing.json');
+        await writeFile(terms, JSON.stringify({ deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          listings: [{ sku, settlementCurrency: 'usdc', unitPrice: '1', quantity: journey === 'edition-transfer' ? '2' : '1',
+            fulfillmentKind: isCanOpener ? 'ERC1155_MINT_TO' : isEdition ? 'ERC1155_TRANSFER' : 'ERC721_TRANSFER' }] }));
+        const published = await jsonCommand<{ listingDigests: Hex[] }>(fixture.sellerHome, ['cart', 'listing', 'create', '--input', terms, '--chain', fixture.chain, '--yes']);
+        const digest = published.listingDigests[0];
+        if (!digest) throw new Error('NFT Listing was not published.');
+        return digest;
+      };
       const source = !includesNft && journey !== 'claim' && !isEditionHolder ? undefined : await (async (): Promise<{ contract: Address; tokenId: string; sku: Hex; listingDigest?: Hex; productId: string }> => {
         const token = isEdition ? await createEdition(fixture, isCanOpener, isEditionHolder ? fixture.buyerAddress : undefined) : await (async (): Promise<{ contract: Address; tokenId: string }> => {
           const collection = await deployErc721Collection(fixture, '1');
@@ -61,14 +72,8 @@ export async function purchasePrintJourney(
         } }] });
         const variant = configured.variants[0];
         if (!variant) throw new Error('NFT variant was not created.');
-        if (isEditionHolder || singleRoot) return { ...token, sku: variant.sku, productId: product.id };
-        const terms = join(fixture.tempDir, 'nft-listing.json');
-        await writeFile(terms, JSON.stringify({ deadline: String(Math.floor(Date.now() / 1000) + 3600),
-          listings: [{ sku: variant.sku, settlementCurrency: 'usdc', unitPrice: '1', quantity: journey === 'edition-transfer' ? '2' : '1',
-            fulfillmentKind: isCanOpener ? 'ERC1155_MINT_TO' : isEdition ? 'ERC1155_TRANSFER' : 'ERC721_TRANSFER' }] }));
-        const published = await jsonCommand<{ listingDigests: Hex[] }>(fixture.sellerHome, ['cart', 'listing', 'create', '--input', terms, '--chain', fixture.chain, '--yes']);
-        const digest = published.listingDigests[0];
-        if (!digest) throw new Error('NFT Listing was not published.');
+        if (isEditionHolder || singleRoot || journey === 'claim') return { ...token, sku: variant.sku, productId: product.id };
+        const digest = await publishNft(variant.sku);
         return { ...token, sku: variant.sku, listingDigest: digest, productId: product.id };
       })();
       const products = await jsonCommand<{ id: string }[]>(fixture.sellerHome, ['prints', 'products', 'list']);
@@ -79,9 +84,11 @@ export async function purchasePrintJourney(
       const master = await jsonCommand<{ key: string }>(fixture.sellerHome, ['uploads', 'upload', image, '--access', 'private', '--content-type', 'image/jpeg']);
       const photo = await jsonCommand<{ url: string }>(fixture.sellerHome, ['uploads', 'upload', image, '--access', 'public', '--content-type', 'image/jpeg']);
       const input = join(fixture.tempDir, 'print.json');
+      const sourceUniversalTokenId = journey === 'claim' && source
+        ? `${fixture.chainId}-${source.contract.toLowerCase()}-${source.tokenId}` : undefined;
       const name = `Cart sandbox fulfillment ${randomUUID()}`;
       await writeFile(input, JSON.stringify({ idempotencyKey: randomUUID(), chainId: '11155111', name,
-        print: { name, description: 'Sandbox fulfillment test', tags: ['test'], productionUploadKey: master.key, images: [photo.url], specificationId: product.id } }));
+        print: { name, sourceUniversalTokenId, description: 'Sandbox fulfillment test', tags: ['test'], productionUploadKey: master.key, images: [photo.url], specificationId: product.id } }));
       const drop = await jsonCommand<{ id: string }>(fixture.sellerHome, ['prints', 'drops', 'create', '--input', input]);
       dropId = drop.id;
       const option = await jsonCommand<PrintOption>(fixture.sellerHome, ['prints', 'drops', 'configure', '--id', drop.id,
@@ -194,10 +201,16 @@ export async function purchasePrintJourney(
       if (isEditionHolder) {
         await expect.poll(claims, { timeout: 180_000, interval: 2_000 }).toMatchObject([{ status: 'AVAILABLE' }]);
       }
-      if (journey === 'claim' && source?.listingDigest !== undefined) {
+      if (journey === 'claim') {
+        if (!source || !sourceUniversalTokenId || !ruleId) throw new Error('Missing primary-sale print setup.');
+        await verifyPrintAuctionReturn(fixture, creator, {
+          contract: source.contract, tokenId: source.tokenId, sourceUniversalTokenId,
+          dropId: drop.id, listingDigest: entry.listingDigest, ruleId,
+        });
         expect(await claims()).toEqual([]);
         await expect(jsonCommand(buyerHome, [...printCheckout, '--authorize-only', '--yes'])).rejects.toThrow(/Status: 409/u);
-        const nftCheckout = ['cart', 'checkout', '--listing', source.listingDigest, '--payment-currency', 'usdc', '--chain', fixture.chain];
+        const listingDigest = await publishNft(source.sku);
+        const nftCheckout = ['cart', 'checkout', '--listing', listingDigest, '--payment-currency', 'usdc', '--chain', fixture.chain];
         const nftPreview = await jsonCommand<{ preparation: CartCheckoutPreparation }>(buyerHome, [...nftCheckout, '--preview']);
         const nftPurchase = await jsonCommand<{ txHash: Hex; orderId: Hex }>(buyerHome, [...nftCheckout, '--yes'], 300_000);
         await verifySettlement(fixture, creator, nftPurchase, nftPreview.preparation, false);
