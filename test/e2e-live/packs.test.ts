@@ -16,6 +16,8 @@ import { createLivePublicClient, detectLiveChain, expectTx, liveRpcUrl, type TxR
 const statePath = process.env.E2E_PACKS_STATE;
 const deployment = process.env.E2E_PACKS_CONTRACT;
 const repacksDeployment = process.env.E2E_REPACKS_CONTRACT;
+const apiUrl = process.env.E2E_PACKS_API_URL;
+const boundaries = process.env.E2E_PACKS_BOUNDARIES === '1';
 const expire = process.env.E2E_PACKS_EXPIRE === '1';
 const floor = 10_000_000_000n;
 const cap = 5n * floor;
@@ -68,6 +70,7 @@ it.skipIf(!deployment && !statePath && process.env.npm_lifecycle_event !== 'test
   const contract = parseAddress(requireInput(deployment, 'E2E_PACKS_CONTRACT'), 'E2E_PACKS_CONTRACT');
   const repacker = repacksDeployment ? parseAddress(repacksDeployment, 'E2E_REPACKS_CONTRACT') : undefined;
   const path = requireInput(statePath, 'E2E_PACKS_STATE');
+  if (boundaries && (expire || repacker)) throw new Error('Run boundary auctions separately from repacks and expiry.');
   expect(await detectLiveChain()).toBe('sepolia');
   const rpc = createLivePublicClient('sepolia');
   expect(await rpc.getCode({ address: contract })).toMatch(/^0x[0-9a-f]+$/i);
@@ -77,7 +80,8 @@ it.skipIf(!deployment && !statePath && process.env.npm_lifecycle_event !== 'test
     const artist = sellerWallet.address;
     const collector = buyerWallet.address;
     expect(isAddressEqual(artist, collector)).toBe(false);
-    const { send, done } = await resume(path, [contract, artist, collector].join('/'), repacker);
+    const identity = [contract, artist, collector].join('/') + (boundaries ? '/boundaries' : '');
+    const { send, done } = await resume(path, identity, repacker);
     await withTempHome(async seller => withTempHome(async buyer => {
       await configure(seller, sellerWallet.privateKey);
       await configure(buyer, buyerWallet.privateKey);
@@ -99,7 +103,7 @@ it.skipIf(!deployment && !statePath && process.env.npm_lifecycle_event !== 'test
       expect(BigInt(offerSeconds)).toBeGreaterThan(0n);
       const plan = parseJsonStdout<{ tiers: { editions: number[]; allocated: number[]; buybackWei: string }[] }>(
         await runCli(['--json', 'packs', 'plan', '--tier-counts', '1,1,1,2', '--floor-price-wei', String(floor),
-          '--reserved', '101'], { home: seller }),
+          '--reserved', '101', ...(apiUrl ? ['--api-base-url', apiUrl] : [])], { home: seller }),
       );
       const supplies = plan.tiers.flatMap(tier => tier.editions);
       expect(supplies).toEqual([160, 30, 8, 1, 1]);
@@ -127,10 +131,58 @@ it.skipIf(!deployment && !statePath && process.env.npm_lifecycle_event !== 'test
       await write('approve', seller, 'approve', ...approval);
       if (!done('revoke')) expect(await read('approval', ...approval, '--account', artist)).toEqual({ approved: true });
       const ids = items.map(item => item.tokenId);
-      const created = await write<TxResult & { dropId: string; startsAt: string }>('create', seller, 'create',
+      type Created = TxResult & { dropId: string; startsAt: string };
+      const createArgs = [
         ...approval, '--common', ids[0]!, '--uncommon', ids[1]!, '--rare', ids[2]!, '--super-rare', ids.slice(3).join(','),
-        '--floor-price-wei', String(floor), '--starts-at', '0');
+        '--floor-price-wei', String(floor), '--starts-at', '0',
+      ];
+      const created = await write<Created>('create', seller, 'create', ...createArgs);
       const drop = ['--drop-id', created.dropId];
+      if (boundaries) {
+        type Reserved = TxResult & { reservationId: string; unitPrice: string };
+        const order = (key: string, id: string, qty: string): Promise<Reserved> =>
+          write(key, buyer, 'reserve', '--drop-id', id, '--quantity', qty, '--max-price-wei', String(cap));
+        const below = await order('below', created.dropId, '99');
+        await write('revoke', seller, 'approve', ...approval, '--revoke');
+        const deadline = BigInt(created.startsAt) + BigInt(auctionSeconds);
+        while ((await rpc.getBlock()).timestamp < deadline) await delay(6000);
+        await write('settle-zero', buyer, 'settle', ...drop);
+        expect(await read('status', ...drop)).toMatchObject({ sold: '0', clearingPrice: '0', settled: true });
+        expect(await write('refund', buyer, 'claim', '--reservation-id', below.reservationId))
+          .toMatchObject({ refund: String(99n * cap), quantity: '0' });
+        expect(await read('unopened', ...drop, '--account', collector)).toEqual({ unopened: '0' });
+        expect(await write('withdraw-refund', buyer, 'withdraw')).toMatchObject({ amount: String(99n * cap) });
+        await write('reclaim-all', seller, 'reclaim-unsold', ...drop);
+        expect(await read('status', ...drop)).toMatchObject({ reclaimed: true });
+
+        // Escrow the very same IDs again. Two separate deposits must clear at the second price.
+        await write('reapprove', seller, 'approve', ...approval);
+        const full = await write<Created>('relaunch', seller, 'create', ...createArgs);
+        expect(full.dropId).not.toBe(created.dropId);
+        const first = await order('first', full.dropId, '1');
+        const last = await order('last', full.dropId, '199');
+        const price = BigInt(last.unitPrice);
+        expect(price).toBeLessThanOrEqual(BigInt(first.unitPrice));
+        expect(price).toBeGreaterThanOrEqual(floor);
+        await write('revoke-again', seller, 'approve', ...approval, '--revoke');
+        expect(await read('approval', ...approval, '--account', artist)).toEqual({ approved: false });
+        const next = ['--drop-id', full.dropId];
+        await write('settle-full', seller, 'settle', ...next);
+        expect(await read('status', ...next)).toMatchObject({
+          reserved: '200', sold: '200', clearingPrice: String(price), settled: true,
+        });
+        for (const [r, qty] of [[last, 199n], [first, 1n]] as const) {
+          expect(await write(`claim-${  qty}`, buyer, 'claim', '--reservation-id', r.reservationId))
+            .toMatchObject({ quantity: String(qty), refund: String(qty * (cap - price)) });
+        }
+        expect(await read('unopened', ...next, '--account', collector)).toEqual({ unopened: '200' });
+        expect(await read('inventory', ...next)).toMatchObject({ remaining: '200', reserveWei: String(price * 170n) });
+        if (price < cap) {
+          expect(await write('withdraw-excess', buyer, 'withdraw')).toMatchObject({ amount: String(200n * (cap - price)) });
+        }
+        expect(await write('withdraw-sale', seller, 'withdraw')).toMatchObject({ amount: String(price * 20n) });
+        return;
+      }
       const { reservationId } = await write<TxResult & { reservationId: string }>('reserve', buyer, 'reserve',
         ...drop, '--quantity', '101', '--max-price-wei', String(cap));
       const reservation = ['--reservation-id', reservationId];

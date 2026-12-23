@@ -109,6 +109,13 @@ Feature deployment varies by chain. Batch listing, batch offer, batch auction, R
 
 This prototype uses native Sepolia ETH and future block hashes for test draws. Use dedicated test wallets. Set the CLI default chain to Sepolia or pass `--chain sepolia` on each on-chain command. Supply the intended deployment with `--contract`. The examples use `$PACKS` for the auction and `$REPACKS` for the resale pool. Check both addresses before granting access. Non-interactive writes require `--yes`. In JSON output, on-chain quantities and IDs are decimal strings.
 
+The [Sepolia deployment manifest](https://github.com/superrare/pack-protocol/blob/main/deployments/sepolia.json) records the addresses and deployment transactions. This instance uses a three-minute auction and fifteen-minute offers.
+
+```sh
+export PACKS=0x0f3dd1c2ebb9285912d9386dc91366c4c4225e08
+export REPACKS=0x159d1ba20e286d567311143635da14db6e66f63d
+```
+
 **Artist inventory.** Preview the editions to mint, in Common, Uncommon, Rare and Super Rare order. The example plans 200 packs, sells 100 at the floor and refunds one reservation unit. Omit `--reserved` to model a sellout or add `--clearing-price-wei` for a higher sellout price. Planning runs locally unless you pass `--api-base-url` to check the same plan against a Rare API deployment.
 
 ```bash
@@ -153,6 +160,22 @@ rare repacks buy --contract "$REPACKS" --pool-id "$POOL" --price-wei "$PRICE" --
 Pass `--collector` to `repacks buy` to give the draw and its offer to someone else. Collectors use `repacks reveal`, then `repacks keep` or `repacks sell-back` with the new opening ID. Use `repacks withdraw` for separate pool credits. Artists can `repacks delist` available inventory and use `packs set-repacker --revoke` to stop new allocations.
 
 **Live test.** Run `npm run test:packs:e2e` with `TEST_RPC_URL`, one dedicated funded key each in `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS`, `E2E_PACKS_CONTRACT` and a fresh local path in `E2E_PACKS_STATE`. This deploys a collection, mints and escrows inventory, deposits 5,050,000,000,000 wei, trades editions and withdraws all wallet credits. Allow for gas. Set `E2E_REPACKS_CONTRACT` to deposit collateral three times, buy once as the collector and once as the artist on the collector’s behalf. Set `E2E_PACKS_EXPIRE=1` to wait through the offer window and exercise expiry for each enabled contract.
+
+For an end-to-end planner check, set `E2E_PACKS_API_URL` to an API base URL serving `POST /v1/packs/plan`. The SDK compares the response to its local calculation before the first transaction.
+
+With the test wallet variables and `TEST_RPC_URL` available in your environment, run either scenario from this checkout. Use a separate state file for each. The second scenario expects wallets with zero existing credits. Leave `E2E_REPACKS_CONTRACT` and `E2E_PACKS_EXPIRE` unset for that scenario.
+
+```sh
+# Partial sale and two resales
+E2E_PACKS_CONTRACT="$PACKS" E2E_REPACKS_CONTRACT="$REPACKS" \
+  E2E_PACKS_STATE="$HOME/rare-test-partial.json" npm run test:packs:e2e
+
+# No sale, full refund, reclaim, relaunch and sellout
+E2E_PACKS_CONTRACT="$PACKS" E2E_PACKS_BOUNDARIES=1 \
+  E2E_PACKS_STATE="$HOME/rare-test-boundaries.json" npm run test:packs:e2e
+```
+
+The boundary run deposits 99 × 50,000,000,000 wei, withdraws the refund, then deposits the same per-pack cap for 200 units split across two reservations. Both must clear at the last price. It leaves the 200 entitlements unopened.
 
 Rerun with the same wallets, addresses and state file to reuse completed transactions. You can add RePacks to a completed primary run. An interrupted write leaves a `pending` marker. Check the account and receipt on Sepolia before reconciling the output in `completed` or clearing a marker for a transaction that was never submitted. Keep the state file outside the checkout.
 
