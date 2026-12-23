@@ -58,6 +58,51 @@ rare collection erc1155 disable --contract <address> [--chain <chain>] [--chain-
 rare collection erc1155 minter set --contract <address> --minter <address> --approved <true|false> [--chain <chain>] [--chain-id <id>]
 rare collection erc1155 status --contract <address> [--token-id <id>] [--account <address>] [--chain <chain>] [--chain-id <id>]
 
+rare packs plan --tier-counts <counts> --floor-price-wei <wei> [--reserved <count>] [--clearing-price-wei <wei>] [--api-base-url <url>]
+rare packs approve --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --collection <address> [--revoke]
+rare packs create --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --collection <address> --common <ids> --uncommon <ids> --rare <ids> --super-rare <ids> --floor-price-wei <wei> --starts-at <seconds>
+rare packs reserve --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id> --quantity <count> --max-price-wei <wei>
+rare packs settle --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id>
+rare packs claim --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --reservation-id <id>
+rare packs open --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id>
+rare packs reveal --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs expire --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs keep --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs sell-back --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs reclaim-unsold --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id>
+rare packs release-returned --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id> --token-id <id> --quantity <count> --recipient <address>
+rare packs set-repacker --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --repacker <address> [--revoke]
+rare packs repacker --contract <address> [--chain <chain>] [--chain-id <id>] --artist <address> --repacker <address>
+rare packs withdraw --contract <address> [--chain <chain>] [--chain-id <id>] [--yes]
+rare packs status --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id>
+rare packs price --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id>
+rare packs reservation --contract <address> [--chain <chain>] [--chain-id <id>] --reservation-id <id>
+rare packs opening --contract <address> [--chain <chain>] [--chain-id <id>] --opening-id <id>
+rare packs unopened --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> --account <address>
+rare packs credits --contract <address> [--chain <chain>] [--chain-id <id>] --account <address>
+rare packs inventory --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> [--token-id <id>]
+rare packs expired --contract <address> [--chain <chain>] [--chain-id <id>] --opening-id <id>
+rare packs returned --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> --token-id <id>
+rare packs tier-ids --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> --tier <index>
+rare packs approval --contract <address> [--chain <chain>] [--chain-id <id>] --collection <address> --account <address>
+rare packs durations --contract <address> [--chain <chain>] [--chain-id <id>]
+
+rare repacks source --contract <address> [--chain <chain>] [--chain-id <id>]
+rare repacks collateral --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> --token-id <id>
+rare repacks pool --contract <address> [--chain <chain>] [--chain-id <id>] --drop-id <id> [--global]
+rare repacks stock --contract <address> [--chain <chain>] [--chain-id <id>] --pool-id <id> [--slot <index>]
+rare repacks listing --contract <address> [--chain <chain>] [--chain-id <id>] --listing-id <id>
+rare repacks opening --contract <address> [--chain <chain>] [--chain-id <id>] --opening-id <id>
+rare repacks credits --contract <address> [--chain <chain>] [--chain-id <id>] --account <address>
+rare repacks list --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id> --token-id <id> [--global] --collateral-wei <wei>
+rare repacks delist --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --listing-id <id>
+rare repacks buy --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --pool-id <id> --price-wei <wei> [--collector <address>]
+rare repacks reveal --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare repacks keep --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare repacks sell-back --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare repacks expire --contract <address> [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare repacks withdraw --contract <address> [--chain <chain>] [--chain-id <id>] [--yes]
+
 rare liquid-edition deploy multicurve <name> <symbol> [--curves-file <path>] [--curve-preset <preset>] [--write-curves-file <path>] [--initial-rare-liquidity <amount>] [--total-supply <amount>] [--preview] [--yes] [--token-uri <uri>] [--description <description>] [--image <path>] [--video <path>] [--tag <tag>] [--attribute <attr>] [--chain <chain>] [--chain-id <id>]
 rare liquid-edition status --contract <address> [--chain <chain>] [--chain-id <id>]
 rare liquid-edition token-uri --contract <address> [--chain <chain>] [--chain-id <id>]

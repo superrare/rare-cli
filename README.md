@@ -105,6 +105,57 @@ Supported chains: `mainnet`, `sepolia`, `base`, `base-sepolia`
 
 Feature deployment varies by chain. Batch listing, batch offer, batch auction, RareMinter release, Liquid Edition, and swap flows are currently available on `mainnet` and `sepolia`.
 
+### Sepolia Packs and RePacks
+
+This prototype uses native Sepolia ETH and future block hashes for test draws. Use dedicated test wallets. Set the CLI default chain to Sepolia or pass `--chain sepolia` on each on-chain command. Supply the intended deployment with `--contract`. The examples use `$PACKS` for the auction and `$REPACKS` for the resale pool. Check both addresses before granting access. Non-interactive writes require `--yes`. In JSON output, on-chain quantities and IDs are decimal strings.
+
+**Artist inventory.** Preview the editions to mint, in Common, Uncommon, Rare and Super Rare order. The example plans 200 packs, sells 100 at the floor and refunds one reservation unit. Omit `--reserved` to model a sellout or add `--clearing-price-wei` for a higher sellout price. Planning runs locally unless you pass `--api-base-url` to check the same plan against a Rare API deployment.
+
+```bash
+rare packs plan --tier-counts 1,1,1,2 --floor-price-wei 10000000000 --reserved 101
+```
+
+Use `rare collection deploy erc1155` and `rare collection erc1155 create-token` to create the five token types with the exact maximum supplies returned in `tiers[].editions` (160, 30, 8, 1, 1). Mint all copies to the artist with `rare collection erc1155 mint-batch`. Substitute the actual collection address and token IDs below. Approval covers **all tokens in that collection**. Revoke it once the inventory is in escrow.
+
+```bash
+rare packs approve --contract "$PACKS" --collection "$COLLECTION" --yes
+rare packs create --contract "$PACKS" --collection "$COLLECTION" \
+  --common 1 --uncommon 2 --rare 3 --super-rare 4,5 \
+  --floor-price-wei 10000000000 --starts-at 0 --yes
+rare packs approve --contract "$PACKS" --collection "$COLLECTION" --revoke --yes
+```
+
+**Collector.** Use the returned `dropId` as `$DROP`. The deposit is the quantity times your maximum price per pack. Anyone can settle after sellout or the deadline. Claim with the paying wallet and the returned `reservationId`. Open one pack at a time and wait until the chain passes `drawBlock` before revealing the returned `openingId`.
+
+```bash
+rare packs price --contract "$PACKS" --drop-id "$DROP"
+rare packs reserve --contract "$PACKS" --drop-id "$DROP" --quantity 101 --max-price-wei 50000000000 --yes
+rare packs settle --contract "$PACKS" --drop-id "$DROP" --yes
+rare packs claim --contract "$PACKS" --reservation-id "$RESERVATION" --yes
+rare packs open --contract "$PACKS" --drop-id "$DROP" --yes
+rare packs reveal --contract "$PACKS" --opening-id "$OPENING" --yes
+rare packs keep --contract "$PACKS" --opening-id "$OPENING" --yes
+```
+
+Use `sell-back` in place of `keep` to accept the offer before expiry. If a stale draw returns a new `drawBlock`, wait and reveal the same opening again. `packs inventory` shows the first pending opening. Anyone can use `expire` after an offer lapses to credit the artist. The collector can still keep the edition. Artists can use `reclaim-unsold` after a partial sale. Both wallets use `packs withdraw` to pull their full credits.
+
+**RePacks.** The artist can transfer sold-back copies with `packs release-returned`, or grant a repacker access to returned editions across their drops. Quote the exact collateral before listing. Use `--global` on both `list` and `pool` for the shared pool.
+
+```bash
+rare packs set-repacker --contract "$PACKS" --repacker "$REPACKS" --yes
+rare repacks collateral --contract "$REPACKS" --drop-id "$DROP" --token-id "$TOKEN"
+rare repacks list --contract "$REPACKS" --drop-id "$DROP" --token-id "$TOKEN" --collateral-wei "$COLLATERAL" --yes
+rare repacks pool --contract "$REPACKS" --drop-id "$DROP"
+rare repacks stock --contract "$REPACKS" --pool-id "$POOL"
+rare repacks buy --contract "$REPACKS" --pool-id "$POOL" --price-wei "$PRICE" --yes
+```
+
+Pass `--collector` to `repacks buy` to give the draw and its offer to someone else. Collectors use `repacks reveal`, then `repacks keep` or `repacks sell-back` with the new opening ID. Use `repacks withdraw` for separate pool credits. Artists can `repacks delist` available inventory and use `packs set-repacker --revoke` to stop new allocations.
+
+**Live test.** Run `npm run test:packs:e2e` with `TEST_RPC_URL`, one dedicated funded key each in `E2E_SELLER_PRIVATE_KEYS` and `E2E_BUYER_PRIVATE_KEYS`, `E2E_PACKS_CONTRACT` and a fresh local path in `E2E_PACKS_STATE`. This deploys a collection, mints and escrows inventory, deposits 5,050,000,000,000 wei, trades editions and withdraws all wallet credits. Allow for gas. Set `E2E_REPACKS_CONTRACT` to deposit collateral three times, buy once as the collector and once as the artist on the collector’s behalf. Set `E2E_PACKS_EXPIRE=1` to wait through the offer window and exercise expiry for each enabled contract.
+
+Rerun with the same wallets, addresses and state file to reuse completed transactions. You can add RePacks to a completed primary run. An interrupted write leaves a `pending` marker. Check the account and receipt on Sepolia before reconciling the output in `completed` or clearing a marker for a transaction that was never submitted. Keep the state file outside the checkout.
+
 ### Account authentication and profile
 
 Account login is independent of the configured wallet used for transactions. Login never generates a wallet or changes transaction keys. Account and authentication requests share one Rare API base, defaulting to `https://api.superrare.com`; authentication uses its `/auth/v2` route.
