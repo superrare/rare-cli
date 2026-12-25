@@ -1,112 +1,70 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import type { Address, PublicClient } from 'viem';
-import { expect } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Address, Hex } from 'viem';
+import { z } from 'zod';
 import { parseJsonStdout, runCli } from '../../helpers/cli.js';
-import type { TxResult } from '../live-helpers.js';
 
-export type Journal = {
-  send: <T extends TxResult>(step: string, home: string, args: string[]) => Promise<T>;
-  done: (step: string) => boolean;
-};
-
-type Draw = TxResult & { openingId: string; drawBlock: string };
-type Reveal = TxResult & { offer: string; expiresAt: string };
-type Write = <T extends TxResult>(step: string, home: string, action: string, ...args: string[]) => Promise<T>;
-
-export async function reveal<T extends Reveal>(
-  rpc: PublicClient, write: Write, buyer: string, step: string, draw: Draw,
-): Promise<T> {
-  let key = step;
-  let target = draw.drawBlock;
-  for (;;) {
-    while (await rpc.getBlockNumber() <= BigInt(target)) await delay(4000);
-    const result = await write<T | Draw>(key, buyer, 'reveal', '--opening-id', draw.openingId);
-    if (!('drawBlock' in result)) return result;
-    // A stale block hash can reschedule the draw instead of revealing it.
-    target = result.drawBlock;
-    key = `rescheduled-${draw.openingId}-${target}`;
-  }
+export async function configure(home: string, privateKey: Hex, rpcUrl: string): Promise<void> {
+  await mkdir(join(home, '.rare'), { mode: 0o700 });
+  await writeFile(join(home, '.rare', 'config.json'), JSON.stringify({
+    defaultChain: 'sepolia', chains: { sepolia: { privateKey, rpcUrl } },
+  }), { mode: 0o600 });
 }
 
-type RepackContext = Journal & {
-  rpc: PublicClient;
-  repacker: Address;
-  artist: Address;
-  collector: Address;
-  seller: string;
-  buyer: string;
-  drop: string[];
-  tokenId: string;
-  floor: bigint;
-  expire: boolean;
+const journal = z.object({
+  identity: z.string(),
+  pending: z.string().optional(),
+  completed: z.record(z.string(), z.string()),
+});
+
+export type Tx = { txHash: Hex; blockNumber: string };
+export type Runner = {
+  done: (step: string) => boolean;
   read: <T>(action: string, ...args: string[]) => Promise<T>;
-  write: Write;
+  snapshot: <T>(step: string, read: () => Promise<T>) => Promise<T>;
+  send: <T extends Tx>(step: string, home: string, action: string, ...args: string[]) => Promise<T>;
 };
 
-export async function exerciseRePacks({
-  rpc, repacker, artist, collector, seller, buyer, drop, tokenId, floor, expire, send, done, read, write,
-}: RepackContext): Promise<void> {
-  const edition = [...drop, '--token-id', tokenId];
-  const operator = ['--repacker', repacker];
-  const target = ['--contract', repacker, '--chain', 'sepolia'];
-  async function inspect<T>(action: string, ...args: string[]): Promise<T> {
-    return parseJsonStdout<T>(await runCli(['--json', 'repacks', action, ...target, ...args], { home: seller }));
-  }
-  function submit<T extends TxResult>(step: string, home: string, action: string, ...args: string[]): Promise<T> {
-    return send<T>(`repacks-${step}`, home, ['repacks', action, '--contract', repacker, ...args, '--yes']);
-  }
-  const { collateralWei } = await inspect<{ collateralWei: string }>('collateral', ...edition);
-  const { poolId: local } = await inspect<{ poolId: string }>('pool', ...drop);
-  const { poolId: global } = await inspect<{ poolId: string }>('pool', ...drop, '--global');
-  expect(global).not.toBe(local);
-  const listing = [...edition, '--collateral-wei', collateralWei];
-  await write('authorize', seller, 'set-repacker', ...operator);
-  if (!done('deauthorize')) {
-    expect(await read('repacker', ...operator, '--artist', artist)).toEqual({ approved: true });
-  }
-  type Listed = TxResult & { listingId: string; poolId: string };
-  const initial = await submit<Listed>('list', seller, 'list', ...listing);
-  expect(initial.poolId).toBe(local);
-  await submit('delist', seller, 'delist', '--listing-id', initial.listingId);
-  expect(await inspect('listing', '--listing-id', initial.listingId)).toMatchObject({ active: false });
+// Only public CLI output and public balances enter the journal. Uncertain writes
+// require receipt reconciliation before restart, even if no hash was printed.
+export async function resume(path: string, contract: Address, identity: string, buyer: string): Promise<Runner> {
+  let state: z.infer<typeof journal> = existsSync(path)
+    ? journal.parse(JSON.parse(await readFile(path, 'utf8')) as unknown)
+    : { identity, completed: {} };
+  if (state.identity !== identity) throw new Error('Journal deployment or wallet mismatch');
+  if (state.pending) throw new Error(`Check Sepolia receipts for ${state.pending} before reconciling ${path}`);
 
-  // Only buy a shared draw if this test supplies the entire pool.
-  const globalStock = await inspect<{ stock: string[] }>('stock', '--pool-id', global);
-  const shared = done('repacks-list-global') ||
-    (!done('repacks-list-local') && globalStock.stock.every(n => n === '0'));
-  for (const choice of ['sell-back', 'keep'] as const) {
-    const useGlobal = choice === 'sell-back' && shared;
-    const step = choice === 'keep' ? 'list-keep' : useGlobal ? 'list-global' : 'list-local';
-    const listed = await submit<Listed>(step, seller, 'list', ...listing, ...(useGlobal ? ['--global'] : []));
-    expect(listed.poolId).toBe(useGlobal ? global : local);
-    const pool = ['--pool-id', listed.poolId];
-    if (!done(`repacks-buy-${choice}`)) {
-      const stock = await inspect<{ stock: string[]; priceWei: string; pending: string }>('stock', ...pool, '--slot', '0');
-      expect(stock.stock.reduce((sum, count) => sum + BigInt(count), 0n)).toBe(1n);
-      expect(stock).toMatchObject({ priceWei: String(floor), pending: '0', listingId: listed.listingId });
-    }
-    const draw = await submit<Draw>(`buy-${choice}`, choice === 'keep' ? seller : buyer,
-      'buy', ...pool, '--price-wei', String(floor), ...(choice === 'keep' ? ['--collector', collector] : []));
-    const opening = ['--opening-id', draw.openingId];
-    const revealed = await reveal<Reveal & { listingId: string }>(rpc, submit, buyer, `reveal-${choice}`, draw);
-    expect(revealed.listingId).toBe(listed.listingId);
-    if (expire && choice === 'keep') {
-      while ((await rpc.getBlock()).timestamp < BigInt(revealed.expiresAt)) await delay(6000);
-      await submit('expire', seller, 'expire', ...opening);
-      expect(await inspect('opening', ...opening)).toMatchObject({ expired: true });
-    }
-    await submit(choice, buyer, choice, ...opening);
-    expect(await inspect('opening', ...opening)).toMatchObject({ status: choice === 'keep' ? 3 : 4 });
-    if (choice === 'sell-back' && !done('repacks-list-keep')) {
-      expect(await read('returned', ...edition)).toEqual({ returned: '1' });
-    }
+  async function save(next: z.infer<typeof journal>): Promise<void> {
+    await writeFile(`${path}.tmp`, JSON.stringify(next, null, 2), { mode: 0o600 });
+    await rename(`${path}.tmp`, path);
+    state = next;
   }
-  await write('deauthorize', seller, 'set-repacker', ...operator, '--revoke');
-  expect(await read('repacker', ...operator, '--artist', artist)).toEqual({ approved: false });
-  expect(await read('returned', ...edition)).toEqual({ returned: '0' });
-  for (const [account, home] of [[collector, buyer], [artist, seller]] as const) {
-    const result = await submit<TxResult & { amount: string }>(`withdraw-${account}`, home, 'withdraw');
-    expect(BigInt(result.amount)).toBeGreaterThan(0n);
-    expect(await inspect('credits', '--account', account)).toEqual({ creditsWei: '0' });
+  async function action<T>(home: string, name: string, ...args: string[]): Promise<T> {
+    const target = name === 'plan' ? [] : ['--contract', contract, '--chain', 'sepolia'];
+    return parseJsonStdout<T>(await runCli(['--json', 'packs', name, ...target, ...args], {
+      home, timeoutMs: 300_000, env: { PACKS_ARTIST_KEY: undefined, PACKS_COLLECTOR_KEY: undefined },
+    }));
   }
+  async function snapshot<T>(step: string, read: () => Promise<T>): Promise<T> {
+    const previous = state.completed[step];
+    if (previous !== undefined) return parseJsonStdout<T>({ code: 0, command: step, stdout: previous, stderr: '' });
+    const value = await read();
+    await save({ identity, completed: { ...state.completed, [step]: JSON.stringify(value) } });
+    return value;
+  }
+  async function send<T extends Tx>(step: string, home: string, name: string, ...args: string[]): Promise<T> {
+    return snapshot(step, async () => {
+      console.error(`[packs] sending ${step}`);
+      await save({ ...state, pending: step });
+      const tx = await action<T>(home, name, ...args, '--yes');
+      if (!tx.txHash && name !== 'approve') throw new Error(`Missing receipt for ${step}`);
+      console.error(`[packs] ${step} ${tx.txHash ?? 'allowance already sufficient'}`);
+      return tx;
+    });
+  }
+  return {
+    read: <T>(name: string, ...args: string[]): Promise<T> => action<T>(buyer, name, ...args),
+    done: (step: string): boolean => state.completed[step] !== undefined, snapshot, send,
+  };
 }

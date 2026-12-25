@@ -84,7 +84,6 @@
     "test:follows:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/follows.test.ts --config vitest.config.ts",
     "test:favorites:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/favorites.test.ts --config vitest.config.ts",
     "test:posts:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/posts.test.ts --config vitest.config.ts",
-    "test:packs-v2:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/packs-v2.test.ts --config vitest.config.ts",
     "test:packs:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/packs.test.ts --config vitest.config.ts",
     "test:drops:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/drops.test.ts --config vitest.config.ts",
     "test:messaging:e2e": "npm run build && npm run test:typecheck && vitest run test/e2e-live/messaging.test.ts test/e2e-live/messaging-authorization.test.ts test/e2e-live/messaging-public-delivery.test.ts --config vitest.config.ts --no-file-parallelism",
@@ -98,7 +97,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@napi-rs/keyring": "2.1.0",
-    "@rareprotocol/rare-sdk": "github:superrare/rare-sdk#e3e0d690b9c866df3b55f11a0992a96ab2ce805f",
+    "@rareprotocol/rare-sdk": "github:superrare/rare-sdk#eb1280cb646e2015b2fc2e72031a9ad712ae66d7",
     "commander": "12.1.0",
     "viem": "2.54.6",
     "zod": "^4.4.3"

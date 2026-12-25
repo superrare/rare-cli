@@ -1,44 +1,79 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { zeroAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { parseJsonStdout, runCli, withTempHome } from '../helpers/cli.js';
 
-const target = ['--contract', '0x1111111111111111111111111111111111111111'];
-const plan = ['--json', 'packs', 'plan', '--tier-counts', '1,1,1,2', '--floor-price-wei', '100000000000000000'];
+const contract = '0x1111111111111111111111111111111111111111';
+const payer = '0x2222222222222222222222222222222222222222';
+const cli = ['--json', 'packs'];
+const target = ['--chain', 'sepolia', '--contract', contract];
 
 describe('Sepolia Packs CLI', () => {
-  it('plans a partial sale and a sellout without RPC or a wallet', async () => {
+  it('plans a full refund and a 647-unit partial fill at native precision offline', async () => {
     await withTempHome(async home => {
-      const preview = parseJsonStdout(await runCli([...plan, '--reserved', '101'], { home }));
-      expect(preview).toMatchObject({
-        maxSupply: 200, sold: 100, refunded: 1, grossWei: '10000000000000000000',
-        tiers: [
-          { editions: [160], allocated: [80] }, { editions: [30], allocated: [15] },
-          { editions: [8], allocated: [4] }, { editions: [1, 1], allocated: [1, 0] },
-        ],
+      const unit = 10n ** 18n;
+      const plan = [...cli, 'plan', '--tier-counts', '1,1,1,7', '--floor-price-rare', String(100n * unit)];
+      const quote = async (count: bigint): Promise<unknown> => parseJsonStdout(await runCli([
+        ...plan, '--reserved', String(count), '--deposited-rare', String(count * 200n * unit),
+      ], { home }));
+      expect(await quote(99n)).toMatchObject({
+        sold: 0, refunded: 99, refundRare: String(19800n * unit), freeRare: '0', lockedRare: '0',
       });
-      const price = '300000000000000000';
-      const sellout = parseJsonStdout(await runCli([...plan, '--clearing-price-wei', price], { home }));
-      expect(sellout).toMatchObject({ sold: 200, clearingPriceWei: price, grossWei: '60000000000000000000' });
+      expect(await quote(647n)).toMatchObject({
+        maxSupply: 700, sold: 600, refunded: 47, refundRare: String(69400n * unit),
+        lockedRare: String(48000n * unit), freeRare: String(3000n * unit), feeRare: String(3000n * unit),
+        artistRare: String(6000n * unit), grossRare: String(60000n * unit),
+        tiers: [{ allocated: [480] }, { allocated: [90] }, { allocated: [24] }, { allocated: [1, 1, 1, 1, 1, 1, 0] }],
+      });
     });
   });
 
-  it('rejects invalid inputs, other chains and unconfirmed writes before contacting a wallet', async () => {
+  it('gates writes, refuses wrong chains and rejects malformed routing before network access', async () => {
     await withTempHome(async home => {
-      const args = ['--json', 'packs'];
-      for (const [command, message] of [
-        [[...plan, '--reserved', '201'], 'reserved'],
-        [[...args, 'price', ...target, '--drop-id', '1', '--chain-id', '1'], 'only available on Sepolia'],
-        [[...args, 'approve', ...target, '--collection', target[1]!], 'requires --yes'],
-        [[...args, 'reserve', ...target, '--drop-id', '1', '--quantity', '0', '--max-price-wei', '100', '--yes'], '--quantity'],
-        [[...args, 'create', ...target, '--collection', target[1]!, '--starts-at', '0', '--floor-price-wei', '100',
-          '--common', '1,', '--uncommon', '2', '--rare', '3', '--super-rare', '4', '--yes'], 'token ID'],
-        [['--json', 'repacks', 'buy', ...target, '--pool-id', '1', '--price-wei', '100'], 'requires --yes'],
-        [['--json', 'repacks', 'list', ...target, '--drop-id', '1', '--token-id', '0', '--collateral-wei', '0',
-          '--global', '--chain', 'mainnet', '--yes'], 'only available on Sepolia'],
-        [[...args, 'withdraw', ...target, '--yes'], 'Configure a Sepolia wallet'],
+      for (const [args, expected] of [
+        [['quote', '--chain', 'sepolia', '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
+        [['ledger', '--chain-id', '1'], 'only available on Sepolia'],
+        [['buy', ...target, '--quote', 'missing.json', '--relay'], 'requires --yes'],
+        [['approve', ...target, '--quote', 'missing.json'], 'requires --yes'],
+        [['sell-back', ...target, '--opening-id', '1', '--quantity', '50'], 'requires --yes'],
+        [['reveal', ...target, '--opening-id', '1', '--relay'], 'requires --yes'],
+        [['quote', ...target, '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
+        [['quote', ...target, '--payer', payer, '--route', 'global', '--drop-id', '1'], 'Omit --drop-id'],
+        [['quote', ...target, '--payer', payer, '--route', 'collection', '--drop-id', '1', '--quantity', '2'], 'quantity'],
+        [['open', ...target, '--drop-id', '1', '--yes'], 'Configure a Sepolia wallet'],
       ] as const) {
-        const result = await runCli([...command], { home, env: { RARE_SKIP_CONFIRMATION: '0' } });
+        const result = await runCli([...cli, ...args], { home, env: { RARE_SKIP_CONFIRMATION: '0' } });
         expect(result.code).toBe(1);
-        expect(result.stdout + result.stderr).toContain(message);
+        expect(result.stdout + result.stderr).toContain(expected);
+      }
+    });
+  });
+
+  it('refuses stale or substituted quote files before loading a signer', async () => {
+    await withTempHome(async home => {
+      const path = join(home, 'quote.json');
+      const order = {
+        payer, recipient: payer, route: '1', dropId: '1', quantity: '1', input: zeroAddress,
+        amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', terms: `0x${'1'.repeat(64)}`,
+      };
+      const quote = {
+        chainId: 11155111, contract, blockNumber: '500', expectedOut: '110', unitPriceRare: '100', change: '10',
+        priceImpactBps: 0, windowSeconds: 900, refundTerms: 'RARE only',
+        odds: ['80', '15', '4', '1'].map((copies, tier) => ({
+          dropId: '1', tier, copies, total: '100',
+          original: ['55', '100', '275', '1000'][tier], offer: ['55', '100', '275', '335'][tier],
+        })),
+      };
+      for (const [address, deadline, expected] of [
+        [contract, '1', 'expired'],
+        [payer, String(Math.floor(Date.now() / 1000) + 180), 'contract'],
+        [contract, String(Math.floor(Date.now() / 1000) + 180), 'Configure a Sepolia wallet'],
+      ] as const) {
+        await writeFile(path, JSON.stringify({ ...quote, contract: address, order: { ...order, deadline } }));
+        const result = await runCli([...cli, 'buy', ...target, '--quote', path, '--yes'], { home });
+        expect(result.code).toBe(1);
+        expect(result.stdout + result.stderr).toContain(expected);
       }
     });
   });
