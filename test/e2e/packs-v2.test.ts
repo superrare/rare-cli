@@ -59,7 +59,10 @@ describe('Sepolia Packs V2 CLI', () => {
       const quote = {
         chainId: 11155111, contract, blockNumber: '500', expectedOut: '110', unitPriceRare: '100', change: '10',
         priceImpactBps: 0, windowSeconds: 900, refundTerms: 'RARE only',
-        odds: [{ dropId: '1', tier: 3, copies: '1', total: '1', original: '1000', offer: '335' }],
+        odds: ['80', '15', '4', '1'].map((copies, tier) => ({
+          dropId: '1', tier, copies, total: '100',
+          original: ['55', '100', '275', '1000'][tier], offer: ['55', '100', '275', '335'][tier],
+        })),
       };
       for (const [address, deadline, expected] of [
         [contract, '1', 'expired'],
