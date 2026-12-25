@@ -1,6 +1,7 @@
 import { uploadsCommand } from './commands/uploads.js';
 import { notificationsCommand } from './commands/notifications.js';
 import { messagingCommand } from './commands/messaging.js';
+import { packsV2Command } from './commands/packs-v2.js';
 import { packsCommand, repacksCommand } from './commands/packs.js';
 import { dropsCommand } from './commands/drops.js';
 import { postsCommand } from './commands/posts.js';
@@ -74,6 +75,7 @@ export function createRareProgram(): Command {
   program.addCommand(notificationsCommand());
   program.addCommand(dropsCommand());
   program.addCommand(packsCommand());
+  program.addCommand(packsV2Command());
   program.addCommand(repacksCommand());
   program.addCommand(collectionCommand());
   program.addCommand(currenciesCommand());

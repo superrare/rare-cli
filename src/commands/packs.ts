@@ -14,12 +14,12 @@ type Reservation = Target & { reservationId: bigint };
 type Inventory = Target & { collection: Address };
 type Plan = { tierCounts: string; floorPriceWei: string; reserved?: string; clearingPriceWei?: string; apiBaseUrl?: string };
 
-function sepoliaClient(opts: Target, write = false): RareClient {
+export function sepoliaClient(opts: Target & { apiBaseUrl?: string }, write = false): RareClient {
   const chain = getActiveChain(opts.chain, opts.chainId);
   if (chain !== 'sepolia') throw new Error('Packs are only available on Sepolia.');
   const walletClient = write ? tryGetWalletClient(chain)?.client : undefined;
   if (write && !walletClient) throw new Error('Configure a Sepolia wallet before submitting a Packs transaction.');
-  return createRareClient({ publicClient: getPublicClient(chain), walletClient });
+  return createRareClient({ publicClient: getPublicClient(chain), walletClient, apiBaseUrl: opts.apiBaseUrl });
 }
 
 function packs(opts: Target, write = false): RareClient['packs'] {
@@ -30,7 +30,7 @@ function repacks(opts: Target, write = false): RareClient['repacks'] {
   return sepoliaClient(opts, write).repacks;
 }
 
-function transaction({ receipt, ...result }: { receipt?: { blockNumber: bigint }; txHash?: string }): void {
+export function transaction({ receipt, ...result }: { receipt?: { blockNumber: bigint }; txHash?: string }): void {
   outputJson({ ...result, blockNumber: receipt?.blockNumber });
 }
 
@@ -38,7 +38,7 @@ function tokenIds(value: string): bigint[] {
   return value.split(',').map(id => toNonNegativeInteger(id, 'token ID'));
 }
 
-function commands(cmd: Command): {
+export function commands(cmd: Command): {
   read: (name: string, description: string) => Command;
   write: (name: string, description: string) => Command;
   drop: (command: Command) => Command;
