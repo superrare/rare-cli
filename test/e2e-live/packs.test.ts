@@ -105,14 +105,10 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const claimB = await send<Claimed>('claim-B', buyer, 'claim', '--reservation-id', full.id);
     expect(claimB).toMatchObject({ quantity: '100', refund: String(BigInt(full.due) - BigInt(second.gross)) });
 
-    async function waitForDraw(block: string): Promise<void> {
-      while ((await rpc.getBlockNumber()) <= BigInt(block)) await delay(4000);
-    }
     async function primary(choice: 'keep' | 'sell-back'): Promise<Reveal> {
       const draw = await send<Opened>(`open-${choice}`, buyer, 'open', ...dropB);
-      await waitForDraw(draw.drawBlock);
       const args = ['--opening-id', draw.openingId];
-      const tx = await send<Tx & Reveal>(`reveal-${choice}`, buyer, 'reveal', ...args, '--relay', ...api);
+      const tx = await snapshot(`reveal-${choice}`, () => read<Reveal>('opening', ...args, '--wait'));
       expect(tx.offer).toBe(String(BigInt(second.clearingPrice) * [55n, 100n, 275n, 1000n][Number(tx.tier)]! / 100n));
       await send(choice, buyer, choice, ...args);
       return tx;
@@ -126,15 +122,20 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const claimA = await send<Claimed>('claim-A', buyer, 'claim', '--reservation-id', partial.id);
     expect(claimA).toMatchObject({ quantity: '100', refund: String(deposit - 100n * floor) });
 
-    for (const suffix of ['one', 'two']) {
-      const batch = ['--quantity', '50'];
-      const draw = await send<Opened>(`open-${suffix}`, buyer, 'open', ...dropA, ...batch);
-      await waitForDraw(draw.drawBlock);
-      const args = ['--opening-id', draw.openingId, ...batch];
-      const result = await send<Tx & { events: Reveal[] }>(`reveal-${suffix}`, buyer, 'reveal', ...args);
-      expect(result.events).toHaveLength(50);
-      const sales = await send<Tx & { events: { offer: string }[] }>(`return-${suffix}`, buyer, 'sell-back', ...args);
-      expect(sales.events.map(e => e.offer)).toEqual(result.events.map(e => e.offer));
+    // Queue all 100 entitlements without waiting for any previous draw.
+    async function queue(i: number): Promise<Opened[]> {
+      if (i === 10) return [];
+      const next = await send<Opened>(`open-batch-${i}`, buyer, 'open', ...dropA, '--quantity', '10');
+      return [next, ...await queue(i + 1)];
+    }
+    const batches = await queue(0);
+    for (const draw of batches) {
+      const last = String(BigInt(draw.openingId) + 9n);
+      const result = await snapshot(`revealed-${last}`, () => read<Reveal>('opening', '--opening-id', last, '--wait'));
+      const sales = await send<Tx & { events: { offer: string }[] }>(`return-${last}`, buyer, 'sell-back',
+        '--opening-id', draw.openingId, '--quantity', '10');
+      expect(sales.events).toHaveLength(10);
+      expect(sales.events[9]?.offer).toBe(result.offer);
     }
     const stock = (...args: string[]): Promise<Inventory> => read<Inventory>('inventory', ...args);
     const before = await snapshot('A-stock', () => stock(...dropA));
@@ -149,13 +150,10 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       const tx = await buy(route, route, single ? 'USDC' : 'ETH', ...(single ? dropA : []));
       expect(tx.due).toBe(inventory.quote.price);
       const args = ['--opening-id', tx.id];
-      const opening = await snapshot(`pending-${route}`, () => read<{ drawBlock: string; locked: string }>('opening', ...args));
-      expect(opening.locked).toBe(inventory.quote.maximum);
-      await waitForDraw(opening.drawBlock);
-      const draw = await send<Tx & Reveal>(`reveal-${route}`, buyer, 'reveal', ...args, '--relay', ...api);
+      const draw = await snapshot(`reveal-${route}`, () => read<Reveal>('opening', ...args, '--wait'));
       const work = inventory.works.find(w => w.dropId === draw.dropId && w.tokenId === draw.tokenId);
       expect(work).toBeDefined();
-      expect(draw.offer).toBe(BigInt(work!.originalOffer) > BigInt(opening.locked) ? opening.locked : work!.originalOffer);
+      expect(draw.offer).toBe(BigInt(work!.originalOffer) > BigInt(inventory.quote.maximum) ? inventory.quote.maximum : work!.originalOffer);
       await send(`choose-${route}`, buyer, single ? 'sell-back' : 'keep', ...args);
       return { tx, draw };
     }

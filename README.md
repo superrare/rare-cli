@@ -109,7 +109,7 @@ Feature deployment varies by chain. Batch listing, batch offer, batch auction, R
 
 Use a dedicated Sepolia wallet and configure the default chain as Sepolia. Set `$API` to the Rare API base URL serving `/v1/packs`. An existing `RARE_API_BASE_URL` takes precedence.
 
-The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0x60ed115f23d9a09ade210c40f2db1e27aa60a40f) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
+The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0xcbfc8deec3a775eb6c498a2f3a02050cc4f688e1) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
 
 ```sh
 rare packs ledger --chain sepolia
@@ -146,22 +146,21 @@ rare packs buy --quote order.json --yes
 
 For USDC or ETH, switch `--input` and optionally set an exact `--amount-in`. Otherwise the API estimates an input. For ETH, skip approval and submit the payable `buy` directly. For ERC-20 payments, `buy --relay --api-base-url "$API"` signs an order for the API to submit. Approval alone authorizes no draw. A stale quote requires a new review. If a submission times out, check the receipt and payer nonce before retrying.
 
-After sellout or expiry, anyone can settle. The payer claims using the purchase result’s `id`. The recipient opens the filled units. Wait until the current block exceeds `drawBlock` before revealing.
+After sellout or expiry, anyone can settle. The payer claims using the purchase result’s `id`. The recipient opens the filled units. The API worker reveals automatically. Save the opening ID to resume from any device.
 
 ```sh
 rare packs settle --drop-id "$DROP" --yes
 rare packs claim --reservation-id "$RESERVATION" --yes
 rare packs open --drop-id "$DROP" --yes
-rare packs reveal --opening-id "$OPENING" --relay --api-base-url "$API" --yes
-rare packs opening --opening-id "$OPENING"
+rare packs opening --opening-id "$OPENING" --wait
 rare packs keep --opening-id "$OPENING" --yes
 ```
 
-Use `sell-back` instead of `keep` before expiry to credit the displayed RARE offer. After expiry anyone can release the lock with `expire`, and the collector can still keep the artwork. Omit `--relay` for permissionless direct reveal if the API stops. Never buy again to retry a reveal. Future block hashes and the delayed fallback can be biased. This pilot is for testnet only. Primary `open`, direct `reveal` and `sell-back` support `--quantity` up to 50 using consecutive opening IDs.
+Use `sell-back` instead of `keep` before expiry to credit the displayed RARE offer. After expiry anyone can release the lock with `expire`, and the collector can still keep the artwork. If sponsorship stops, anyone can use `rare packs reveal` for the next eligible opening. Never buy again to retry a reveal. Block producers can influence future block hashes. This pilot is for testnet only. Primary `open`, direct `reveal` and `sell-back` support `--quantity` up to 50 using consecutive opening IDs. Estimate gas first. Start with batches of 10 on Sepolia.
 
 #### RePacks and balances
 
-Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Continue with reveal and one decision. The routes share returned copies. Inventory reason codes are 0 available, 1 empty, 2 pending draw, 3 insufficient coverage and 4 no offer above price. After a pending draw resolves, anyone can run `activate --drop-id "$DROP" --token-id "$TOKEN"` on staged returns.
+Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Inventory reason codes are 0 available, 1 empty, 2 at capacity or drawing, 3 insufficient coverage and 4 no offer above price. The worker activates staged returns automatically. For recovery anyone can run `activate --drop-id "$DROP" --token-id "$TOKEN"` on staged returns.
 
 ```sh
 rare packs inventory --drop-id "$DROP"
@@ -173,9 +172,13 @@ rare packs withdraw --yes
 
 Artists receive 10% and the platform receives 5% on primary and repack sales. Each wallet withdraws its own RARE credits. `ledger` reports reserve cash separately from escrow, refunds, offer locks, pending artist payments and credits.
 
+The ledger reports `repackCount`, `waveBlock` and the next queued ID in `pendingRepack`. Inventory shows remaining admission capacity separately from snapshot odds. Every paid primary can queue immediately. Global repacks settle before collection repacks, in payment order within each route.
+
 #### Live Sepolia test
 
-Run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury and API relayer. Fund both wallets for gas, plus 1 RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
+For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies the 100-opening primary queue and two concurrent repacks, then resumes the original IDs from the CLI without a signer.
+
+Start the private API allocation worker, then run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury and API relayer. Fund both wallets for gas, plus 1 RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
 
 The test creates two collections, reserves 101 of 200 and 100 of 100, claims refunds, keeps and sells editions, returns all 100 copies from the first drop, buys both repack routes and reconciles token balances, shares, locks and withdrawals. Rerun with the same journal and wallets to reuse confirmed steps. If a write is marked pending, reconcile its receipt and CLI output before editing the journal. Never clear an uncertain payment just to retry.
 

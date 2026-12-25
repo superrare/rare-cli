@@ -195,7 +195,7 @@ export function packsCommand(): Command {
     });
   opening(write('expire', 'Release an expired offer, preserving the collector’s keep'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).expire(opts)); });
-  drop(write('activate', 'Add staged returns to both routes after the pending repack resolves'))
+  drop(write('activate', 'Add staged returns to both routes when the current draw window drains'))
     .requiredOption('--token-id <id>', 'token ID', value => toNonNegativeInteger(value, '--token-id'))
     .action(async (opts: Drop & { tokenId: bigint }) => { transaction(await vault(opts, true).activate(opts)); });
   write('withdraw', 'Withdraw all RARE credits for the connected wallet')
@@ -211,7 +211,19 @@ export function packsCommand(): Command {
   reservation(read('reservation', 'Inspect a reservation'))
     .action(async (opts: Target & { reservationId: bigint }) => { outputJson(await vault(opts).getReservation(opts)); });
   opening(read('opening', 'Inspect a draw, its deadline and RARE offer'))
-    .action(async (opts: Opening) => { outputJson(await vault(opts).getOpening(opts)); });
+    .option('--wait', 'wait for automatic allocation without submitting a transaction')
+    .action(async (opts: Opening & { wait?: boolean }) => {
+      const client = vault(opts);
+      const result = opts.wait ? await client.waitForReveal(opts) : await client.getOpening(opts);
+      if (result.tokenId === 0n) {
+        outputJson({ ...result, openingId: opts.openingId });
+        return;
+      }
+      const works = await client.works({ contract: opts.contract, dropId: result.dropId });
+      const work = works.find(item => item.tokenId === result.tokenId);
+      if (!work) throw new Error('Unknown artwork in the settled opening.');
+      outputJson({ ...result, openingId: opts.openingId, tier: work.tier });
+    });
   drop(read('unopened', 'Read unspent primary draws'))
     .requiredOption('--account <address>', 'collector', value => parseAddress(value, '--account'))
     .action(async (opts: Drop & { account: Address }) => { outputJson({ unopened: await vault(opts).unopened(opts) }); });
@@ -222,21 +234,21 @@ export function packsCommand(): Command {
     .option('--drop-id <id>', 'omit for global stock', value => toPositiveInteger(value, '--drop-id'), 0n)
     .action(async (opts: Drop) => {
       const client = vault(opts);
-      const [works, quote] = await Promise.all([client.works(opts), client.repackQuote(opts)]);
-      outputJson({ works, quote });
+      const [works, quote, available] = await Promise.all([client.works(opts), client.repackQuote(opts), client.available(opts)]);
+      outputJson({ works, quote, available });
     });
   read('ledger', 'Read RARE liabilities, free reserve, addresses and timing')
     .action(async (opts: Target) => {
       const client = vault(opts);
       const [rare, usdc, treasury, adapter, duration, offerDuration, cashFloor, freeCash, escrow, refunds,
-        locked, totalCredits, pendingArtist, pendingRepack] = await Promise.all([
+        locked, totalCredits, pendingArtist, pendingRepack, repackCount, waveBlock] = await Promise.all([
         client.rare(opts), client.usdc(opts), client.treasury(opts), client.adapter(opts),
         client.duration(opts), client.offerDuration(opts), client.cashFloor(opts), client.freeCash(opts),
         client.escrow(opts), client.refunds(opts), client.locked(opts), client.totalCredits(opts),
-        client.pendingArtist(opts), client.pendingRepack(opts),
+        client.pendingArtist(opts), client.pendingRepack(opts), client.repackCount(opts), client.waveBlock(opts),
       ]);
       outputJson({ rare, usdc, treasury, adapter, duration, offerDuration, cashFloor, freeCash, escrow, refunds,
-        locked, totalCredits, pendingArtist, pendingRepack });
+        locked, totalCredits, pendingArtist, pendingRepack, repackCount, waveBlock });
     });
   return cmd;
 }

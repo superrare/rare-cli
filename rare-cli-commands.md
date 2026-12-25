@@ -74,7 +74,7 @@ rare packs activate [--contract <address>] [--chain <chain>] [--chain-id <id>] [
 rare packs withdraw [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes]
 rare packs status [--contract <address>] [--chain <chain>] [--chain-id <id>] --drop-id <id>
 rare packs reservation [--contract <address>] [--chain <chain>] [--chain-id <id>] --reservation-id <id>
-rare packs opening [--contract <address>] [--chain <chain>] [--chain-id <id>] --opening-id <id>
+rare packs opening [--contract <address>] [--chain <chain>] [--chain-id <id>] --opening-id <id> [--wait]
 rare packs unopened [--contract <address>] [--chain <chain>] [--chain-id <id>] --drop-id <id> --account <address>
 rare packs credits [--contract <address>] [--chain <chain>] [--chain-id <id>] --account <address>
 rare packs inventory [--contract <address>] [--chain <chain>] [--chain-id <id>] [--drop-id <id>]
