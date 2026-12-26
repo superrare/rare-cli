@@ -109,7 +109,7 @@ Feature deployment varies by chain. Batch listing, batch offer, batch auction, R
 
 Use a dedicated Sepolia wallet and configure the default chain as Sepolia. Set `$API` to the Rare API base URL serving `/v1/packs`. An existing `RARE_API_BASE_URL` takes precedence.
 
-The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0xcbfc8deec3a775eb6c498a2f3a02050cc4f688e1) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
+The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0xef7d008493dfecf54c32aa2c7b670d082b1a4367) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
 
 ```sh
 rare packs ledger --chain sepolia
@@ -156,27 +156,17 @@ rare packs opening --opening-id "$OPENING" --wait
 rare packs keep --opening-id "$OPENING" --yes
 ```
 
-Use `sell-back` instead of `keep` before expiry to credit the displayed RARE offer. After expiry anyone can release the lock with `expire`, and the collector can still keep the artwork. If sponsorship stops, anyone can use `rare packs reveal` for the next eligible opening. Never buy again to retry a reveal. Block producers can influence future block hashes. This pilot is for testnet only. Primary `open`, direct `reveal` and `sell-back` support `--quantity` up to 50 using consecutive opening IDs. Estimate gas first. Start with batches of 10 on Sepolia.
+Use `sell-back` instead of `keep` before expiry to credit the displayed RARE offer. After expiry anyone can release the lock with `expire`, and the collector can still keep the artwork. If sponsorship stops, keep the ID and wait for operator recovery. SuperRare controls pricing, selection and timing. Never repurchase to retry a reveal. Primary `open` and `sell-back` accept a quantity up to 50. Estimate gas first. Start with batches of 10 on Sepolia.
 
 #### RePacks and balances
 
-Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Inventory reason codes are 0 available, 1 empty, 2 at capacity or drawing, 3 insufficient coverage and 4 no offer above price. The worker activates staged returns automatically. For recovery anyone can run `activate --drop-id "$DROP" --token-id "$TOKEN"` on staged returns.
+Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `inventory` for physical copies and available capacity. The quote fixes the price and payout cap. Odds reflect the snapshot and may change before assignment. A sellback immediately restores the copy.
 
-```sh
-rare packs inventory --drop-id "$DROP"
-rare packs inventory
-rare packs ledger
-rare packs credits --account "$PAYER"
-rare packs withdraw --yes
-```
+The ledger shows the operator, repackCount and openingCount. Every primary entitlement can open immediately. Paid repacks reserve one eligible copy and their maximum payout until allocation.
 
-Artists receive 10% and the platform receives 5% on primary and repack sales. Each wallet withdraws its own RARE credits. `ledger` reports reserve cash separately from escrow, refunds, offer locks, pending artist payments and credits.
+For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies the 100-opening primary queue and four overlapping repacks during delayed and partial allocation, then resumes the original IDs from the CLI without a signer.
 
-The ledger reports `repackCount`, `waveBlock` and the next queued ID in `pendingRepack`. Inventory shows remaining admission capacity separately from snapshot odds. Every paid primary can queue immediately. Global repacks settle before collection repacks, in payment order within each route.
-
-#### Live Sepolia test
-
-For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies the 100-opening primary queue and two concurrent repacks, then resumes the original IDs from the CLI without a signer.
+For an existing pilot with live inventory on drop 1, set PACKS_CONTINUOUS_JOURNAL to a new private path and use `npx vitest run test/e2e-live/packs-continuous.test.ts --config vitest.config.ts` with the test keys and service URLs below. This spends test assets and withdraws all credits for both dedicated wallets. The worker must be running. Check chain receipts before resolving any pending journal step.
 
 Start the private API allocation worker, then run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury and API relayer. Fund both wallets for gas, plus 1 RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
 

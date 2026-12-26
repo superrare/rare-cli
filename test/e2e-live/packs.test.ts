@@ -15,15 +15,15 @@ type Created = Tx & { dropId: string; startsAt: string };
 type Purchase = Tx & { id: string; due: string; change: string };
 type Settlement = Tx & { collection: Address; clearingPrice: string; gross: string };
 type Claimed = Tx & { refund: string; quantity: string };
-type Opened = Tx & { openingId: string; drawBlock: string };
+type Opened = Tx & { openingId: string };
 type Reveal = { dropId: string; tokenId: string; tier: string; offer: string; openingId: string };
 type Inventory = {
-  works: { dropId: string; tokenId: string; primary: string; staged: string; stock: string; originalOffer: string }[];
-  quote: { price: string; maximum: string; count: string; reason: string };
+  works: { dropId: string; tokenId: string; primary: string; stock: string; originalOffer: string }[];
+  available: string;
 };
 type Ledger = {
   duration: string; treasury: Address; rare: Address; usdc: Address; freeCash: string; totalCredits: string;
-  escrow: string; refunds: string; pendingArtist: string; locked: string; pendingRepack: string;
+  escrow: string; refunds: string; pendingArtist: string; locked: string; repackCount: string;
 };
 const floor = 10n ** 15n;
 const edition = parseAbi([
@@ -80,6 +80,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       expect(quote.order.amountIn).toBe(amount ?? quote.order.maxRare);
       expect(BigInt(quote.order.minOut)).toBeGreaterThanOrEqual(BigInt(quote.order.maxRare));
       expect(quote.odds.length).toBeGreaterThan(0);
+      await snapshot(`accepted-${step}`, async () => quote.order);
       const file = join(buyer, `${step}.json`);
       await writeFile(file, JSON.stringify(quote));
       if (input !== 'ETH') await send(`approve-${step}`, buyer, 'approve', '--quote', file);
@@ -139,21 +140,23 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     }
     const stock = (...args: string[]): Promise<Inventory> => read<Inventory>('inventory', ...args);
     const before = await snapshot('A-stock', () => stock(...dropA));
-    expect(before.quote).toMatchObject({ price: String(floor), count: '100', reason: '0', tiers: ['80', '15', '4', '1'] });
+    expect(before.available).toBe('100');
+    expect(before.works.map(w => w.stock)).toEqual(['80', '15', '4', '1']);
     const pool = await snapshot('global-stock', () => stock());
-    expect(pool.quote.count).toBe('101');
+    expect(pool.available).toBe('101');
     expect(await read('unopened', ...dropB, '--account', collector)).toEqual({ unopened: '98' });
     expect(await read('unopened', ...dropA, '--account', collector)).toEqual({ unopened: '0' });
 
     async function repack(route: 'collection' | 'global', inventory: Inventory): Promise<{ tx: Purchase; draw: Reveal }> {
       const single = route === 'collection';
       const tx = await buy(route, route, single ? 'USDC' : 'ETH', ...(single ? dropA : []));
-      expect(tx.due).toBe(inventory.quote.price);
+      const accepted = await snapshot<PackQuote['order']>(`accepted-${route}`, async () => { throw new Error('Missing order'); });
+      expect(tx.due).toBe(accepted.maxRare);
       const args = ['--opening-id', tx.id];
       const draw = await snapshot(`reveal-${route}`, () => read<Reveal>('opening', ...args, '--wait'));
       const work = inventory.works.find(w => w.dropId === draw.dropId && w.tokenId === draw.tokenId);
       expect(work).toBeDefined();
-      expect(draw.offer).toBe(BigInt(work!.originalOffer) > BigInt(inventory.quote.maximum) ? inventory.quote.maximum : work!.originalOffer);
+      expect(draw.offer).toBe(BigInt(work!.originalOffer) > BigInt(accepted.maximum) ? accepted.maximum : work!.originalOffer);
       await send(`choose-${route}`, buyer, single ? 'sell-back' : 'keep', ...args);
       return { tx, draw };
     }
@@ -161,7 +164,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     expect(collection.draw.dropId).toBe(a.dropId);
     const global = await repack('global', await snapshot('repriced', () => stock()));
     const final = await stock();
-    expect(final.quote.count).toBe('100');
+    expect(final.available).toBe('100');
 
     for (const [drop, sale] of [[a, first], [b, second]] as const) {
       const address = sale.collection;
@@ -180,7 +183,6 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
         const received = [kept, global.draw].filter(e => e.dropId === drop.dropId && e.tokenId === work.tokenId).length;
         expect(await copies(collector)).toBe(BigInt(received));
         expect(await copies(contract)).toBe(sum([work.primary, work.stock]));
-        expect(work.staged).toBe('0');
       }
     }
 
@@ -202,7 +204,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     expect(await read('credits', '--account', start.treasury)).toEqual({ creditsRare: String(fees) });
     const end = await read<Ledger>('ledger');
     expect(end).toMatchObject({
-      totalCredits: String(fees), pendingRepack: '0', pendingArtist: '0', refunds: '0', escrow: '0',
+      totalCredits: String(fees), repackCount: '0', pendingArtist: '0', refunds: '0', escrow: '0',
       locked: String(outstanding), freeCash: String(free),
     });
     expect(await balance(contract)).toBe(sum([end.freeCash, end.locked, end.totalCredits]));

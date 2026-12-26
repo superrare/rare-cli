@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { zeroAddress } from 'viem';
+import { zeroAddress, keccak256, stringToHex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { parseJsonStdout, runCli, withTempHome } from '../helpers/cli.js';
 
@@ -37,7 +37,6 @@ describe('Sepolia Packs CLI', () => {
         [['buy', ...target, '--quote', 'missing.json', '--relay'], 'requires --yes'],
         [['approve', ...target, '--quote', 'missing.json'], 'requires --yes'],
         [['sell-back', ...target, '--opening-id', '1', '--quantity', '50'], 'requires --yes'],
-        [['reveal', ...target, '--opening-id', '1', '--relay'], 'requires --yes'],
         [['quote', ...target, '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'global', '--drop-id', '1'], 'Omit --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'collection', '--drop-id', '1', '--quantity', '2'], 'quantity'],
@@ -55,7 +54,7 @@ describe('Sepolia Packs CLI', () => {
       const path = join(home, 'quote.json');
       const order = {
         payer, recipient: payer, route: '1', dropId: '1', quantity: '1', input: zeroAddress,
-        amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', terms: `0x${'1'.repeat(64)}`,
+        amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', maximum: '335', quoteSignature: `0x${  '11'.repeat(65)}`, terms: `0x${'1'.repeat(64)}`,
       };
       const quote = {
         chainId: 11155111, contract, blockNumber: '500', expectedOut: '110', unitPriceRare: '100', change: '10',
@@ -65,12 +64,13 @@ describe('Sepolia Packs CLI', () => {
           original: ['55', '100', '275', '1000'][tier], offer: ['55', '100', '275', '335'][tier],
         })),
       };
+      const terms = keccak256(stringToHex(JSON.stringify([900, quote.odds.map(r => [r.dropId, r.tier, r.copies, r.total, r.original, r.offer])])));
       for (const [address, deadline, expected] of [
         [contract, '1', 'expired'],
         [payer, String(Math.floor(Date.now() / 1000) + 180), 'contract'],
         [contract, String(Math.floor(Date.now() / 1000) + 180), 'Configure a Sepolia wallet'],
       ] as const) {
-        await writeFile(path, JSON.stringify({ ...quote, contract: address, order: { ...order, deadline } }));
+        await writeFile(path, JSON.stringify({ ...quote, contract: address, order: { ...order, terms, deadline } }));
         const result = await runCli([...cli, 'buy', ...target, '--quote', path, '--yes'], { home });
         expect(result.code).toBe(1);
         expect(result.stdout + result.stderr).toContain(expected);

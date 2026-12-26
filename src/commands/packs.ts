@@ -178,14 +178,6 @@ export function packsCommand(): Command {
       const client = vault(opts, true);
       transaction(opts.quantity === 1n ? await client.openPack(opts) : await client.openBatch(opts));
     });
-  api(batch(opening(write('reveal', 'Resolve a primary or repack draw after its draw block'))))
-    .option('--relay', 'ask the API to reveal one opening')
-    .action(async (opts: Opening & Batch & { relay?: boolean }) => {
-      if (opts.relay && opts.quantity !== 1n) throw new Error('Relay one opening at a time.');
-      const client = vault(opts, !opts.relay);
-      if (opts.relay) transaction(await client.revealViaApi(opts));
-      else transaction(opts.quantity === 1n ? await client.reveal(opts) : await client.revealBatch(opts));
-    });
   opening(write('keep', 'Claim the artwork, including after expiry'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).keep(opts)); });
   batch(opening(write('sell-back', 'Take each displayed RARE offer and return the artwork')))
@@ -195,9 +187,6 @@ export function packsCommand(): Command {
     });
   opening(write('expire', 'Release an expired offer, preserving the collector’s keep'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).expire(opts)); });
-  drop(write('activate', 'Add staged returns to both routes when the current draw window drains'))
-    .requiredOption('--token-id <id>', 'token ID', value => toNonNegativeInteger(value, '--token-id'))
-    .action(async (opts: Drop & { tokenId: bigint }) => { transaction(await vault(opts, true).activate(opts)); });
   write('withdraw', 'Withdraw all RARE credits for the connected wallet')
     .action(async (opts: Target) => { transaction(await vault(opts, true).withdraw(opts)); });
   drop(read('status', 'Inspect a drop and its collection'))
@@ -230,25 +219,26 @@ export function packsCommand(): Command {
   read('credits', 'Read withdrawable RARE')
     .requiredOption('--account <address>', 'credit holder', value => parseAddress(value, '--account'))
     .action(async (opts: Target & { account: Address }) => { outputJson({ creditsRare: await vault(opts).credits(opts) }); });
-  read('inventory', 'Inspect original anchors, copies, quote and pause reason')
+  read('inventory', 'Inspect original offers, copies and available capacity')
     .option('--drop-id <id>', 'omit for global stock', value => toPositiveInteger(value, '--drop-id'), 0n)
     .action(async (opts: Drop) => {
       const client = vault(opts);
-      const [works, quote, available] = await Promise.all([client.works(opts), client.repackQuote(opts), client.available(opts)]);
-      outputJson({ works, quote, available });
+      const drops = opts.dropId !== 0n ? [opts.dropId] : Array.from({ length: Number(await client.dropCount(opts)) }, (_, i) => BigInt(i + 1));
+      const rows = await Promise.all(drops.map(async dropId => client.works({ ...opts, dropId })));
+      outputJson({ works: rows.flat(), available: await client.available(opts) });
     });
   read('ledger', 'Read RARE liabilities, free reserve, addresses and timing')
     .action(async (opts: Target) => {
       const client = vault(opts);
       const [rare, usdc, treasury, adapter, duration, offerDuration, cashFloor, freeCash, escrow, refunds,
-        locked, totalCredits, pendingArtist, pendingRepack, repackCount, waveBlock] = await Promise.all([
+        locked, totalCredits, pendingArtist, operator, repackCount, openingCount] = await Promise.all([
         client.rare(opts), client.usdc(opts), client.treasury(opts), client.adapter(opts),
         client.duration(opts), client.offerDuration(opts), client.cashFloor(opts), client.freeCash(opts),
         client.escrow(opts), client.refunds(opts), client.locked(opts), client.totalCredits(opts),
-        client.pendingArtist(opts), client.pendingRepack(opts), client.repackCount(opts), client.waveBlock(opts),
+        client.pendingArtist(opts), client.operator(opts), client.repackCount(opts), client.openingCount(opts),
       ]);
       outputJson({ rare, usdc, treasury, adapter, duration, offerDuration, cashFloor, freeCash, escrow, refunds,
-        locked, totalCredits, pendingArtist, pendingRepack, repackCount, waveBlock });
+        locked, totalCredits, pendingArtist, operator, repackCount, openingCount });
     });
   return cmd;
 }
