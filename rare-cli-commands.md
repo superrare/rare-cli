@@ -58,6 +58,26 @@ rare collection erc1155 disable --contract <address> [--chain <chain>] [--chain-
 rare collection erc1155 minter set --contract <address> --minter <address> --approved <true|false> [--chain <chain>] [--chain-id <id>]
 rare collection erc1155 status --contract <address> [--token-id <id>] [--account <address>] [--chain <chain>] [--chain-id <id>]
 
+rare packs plan [--api-base-url <url>] --tier-counts <counts> --floor-price-rare <amount> [--reserved <count>] [--clearing-price-rare <amount>] [--deposited-rare <amount>]
+rare packs create [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --name <name> --symbol <symbol> --uris <path> --floor-price-rare <amount> [--starts-at <seconds>]
+rare packs quote [--contract <address>] [--chain <chain>] [--chain-id <id>] [--api-base-url <url>] --payer <address> [--recipient <address>] --route <route> [--drop-id <id>] [--quantity <count>] [--input <token>] [--amount-in <amount>] [--max-rare <amount>] [--slippage-bps <bps>]
+rare packs approve [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --quote <path>
+rare packs buy [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --quote <path> [--api-base-url <url>] [--relay]
+rare packs settle [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id>
+rare packs claim [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --reservation-id <id>
+rare packs open [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id> [--quantity <count>]
+rare packs keep [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs sell-back [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id> [--quantity <count>]
+rare packs expire [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
+rare packs withdraw [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes]
+rare packs status [--contract <address>] [--chain <chain>] [--chain-id <id>] --drop-id <id>
+rare packs reservation [--contract <address>] [--chain <chain>] [--chain-id <id>] --reservation-id <id>
+rare packs opening [--contract <address>] [--chain <chain>] [--chain-id <id>] --opening-id <id> [--wait]
+rare packs unopened [--contract <address>] [--chain <chain>] [--chain-id <id>] --drop-id <id> --account <address>
+rare packs credits [--contract <address>] [--chain <chain>] [--chain-id <id>] --account <address>
+rare packs inventory [--contract <address>] [--chain <chain>] [--chain-id <id>] [--drop-id <id>]
+rare packs ledger [--contract <address>] [--chain <chain>] [--chain-id <id>]
+
 rare liquid-edition deploy multicurve <name> <symbol> [--curves-file <path>] [--curve-preset <preset>] [--write-curves-file <path>] [--initial-rare-liquidity <amount>] [--total-supply <amount>] [--preview] [--yes] [--token-uri <uri>] [--description <description>] [--image <path>] [--video <path>] [--tag <tag>] [--attribute <attr>] [--chain <chain>] [--chain-id <id>]
 rare liquid-edition status --contract <address> [--chain <chain>] [--chain-id <id>]
 rare liquid-edition token-uri --contract <address> [--chain <chain>] [--chain-id <id>]
