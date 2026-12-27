@@ -109,7 +109,7 @@ Feature deployment varies by chain. Batch listing, batch offer, batch auction, R
 
 Use a dedicated Sepolia wallet and configure the default chain as Sepolia. Set `$API` to the Rare API base URL serving `/v1/packs`. An existing `RARE_API_BASE_URL` takes precedence.
 
-The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0xef7d008493dfecf54c32aa2c7b670d082b1a4367) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
+The CLI uses the [Sepolia vault](https://sepolia.etherscan.io/address/0x02300384faca614f56cc4a574699a043a88ff1e5) registered in the SDK. Only pass `--contract` for a separate test deployment with a matching API.
 
 ```sh
 rare packs ledger --chain sepolia
@@ -161,11 +161,11 @@ Use `sell-back` instead of `keep` before expiry to credit the displayed RARE off
 
 #### RePacks and balances
 
-Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `rare packs market --api-base-url "$API"` for live odds. Add `--drop-id` for a specific collection. Use `inventory` for physical custody only. The quote fixes the price and payout cap. Odds change at assignment. Only a confirmed sellback restores a copy. Progress hides artwork until a matching settlement has a successor block.
+Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `rare packs market --api-base-url "$API"` for live odds. Add `--drop-id` for a specific collection. Use `inventory` for physical custody only. Browsing and unsigned or unused quotes consume no capacity. Repack signatures last 48 seconds. Only a successful purchase reserves inventory and collateral. Refresh after a capacity conflict. The accepted order fixes the price and payout cap. Odds change at assignment. Only a confirmed sellback restores a copy. Progress hides artwork until a matching settlement has a successor block.
 
 The ledger shows the operator, repackCount and openingCount. Every primary entitlement can open immediately. Paid repacks reserve one eligible copy and their maximum payout until allocation.
 
-For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies the 100-opening primary queue and four overlapping repacks during delayed and partial allocation, then resumes the original IDs from the CLI without a signer.
+For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies two fully queued 100-pack collections, three repacks, paid capacity counters, returned editions and the final balance, then resumes the original IDs from the CLI without a signer.
 
 For an existing pilot with live inventory on drop 1, set PACKS_CONTINUOUS_JOURNAL to a new private path and use `npx vitest run test/e2e-live/packs-continuous.test.ts --config vitest.config.ts` with the test keys and service URLs below. This spends test assets and withdraws all credits for both dedicated wallets. Enable the Sepolia event-ingestion and Pipelines subscriptions. Check chain receipts before resolving any pending journal step.
 

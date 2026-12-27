@@ -54,7 +54,7 @@ describe('Sepolia Packs CLI', () => {
       const path = join(home, 'quote.json');
       const order = {
         payer, recipient: payer, route: '1', dropId: '1', quantity: '1', input: zeroAddress,
-        amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', maximum: '335', quoteSignature: `0x${  '11'.repeat(65)}`, terms: `0x${'1'.repeat(64)}`,
+        amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', maximum: '335', quoteSignature: `0x${  '11'.repeat(81)}`, terms: `0x${'1'.repeat(64)}`,
       };
       const quote = {
         chainId: 11155111, contract, blockNumber: '500', expectedOut: '110', unitPriceRare: '100', change: '10',
