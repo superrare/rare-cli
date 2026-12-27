@@ -219,13 +219,24 @@ export function packsCommand(): Command {
   read('credits', 'Read withdrawable RARE')
     .requiredOption('--account <address>', 'credit holder', value => parseAddress(value, '--account'))
     .action(async (opts: Target & { account: Address }) => { outputJson({ creditsRare: await vault(opts).credits(opts) }); });
-  read('inventory', 'Inspect original offers, copies and available capacity')
+  api(opening(read('progress', 'Read confirmation progress without exposing a pending assignment')))
+    .option('--payment <hash>', 'original buy or opening hash')
+    .action(async (opts: Opening & { payment?: `0x${string}` }) => {
+      outputJson(await vault(opts).progress({ contract: opts.contract, openingId: String(opts.openingId), payment: opts.payment }));
+    });
+  api(read('market', 'Read live repack odds, prices and offers without requesting a quote'))
+    .option('--drop-id <id>', 'omit for the global market', value => toPositiveInteger(value, '--drop-id'), 0n)
+    .action(async (opts: Drop) => {
+      outputJson(await vault(opts).market({ contract: opts.contract, dropId: String(opts.dropId) }));
+    });
+  read('inventory', 'Audit physical on-chain custody. Use market for live odds')
     .option('--drop-id <id>', 'omit for global stock', value => toPositiveInteger(value, '--drop-id'), 0n)
     .action(async (opts: Drop) => {
       const client = vault(opts);
       const drops = opts.dropId !== 0n ? [opts.dropId] : Array.from({ length: Number(await client.dropCount(opts)) }, (_, i) => BigInt(i + 1));
       const rows = await Promise.all(drops.map(async dropId => client.works({ ...opts, dropId })));
-      outputJson({ works: rows.flat(), available: await client.available(opts) });
+      const pending = await client.repackCount(opts);
+      outputJson({ works: rows.flat(), pending, available: pending === 0n ? await client.available(opts) : undefined });
     });
   read('ledger', 'Read RARE liabilities, free reserve, addresses and timing')
     .action(async (opts: Target) => {

@@ -107,19 +107,32 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           '100000',
         );
         expect(BigInt(paid.change)).toBeGreaterThan(0n);
+        const endpoint = ['--api-base-url', env('API_URL')];
+        const market = await read<{ odds: unknown[] }>('market', ...endpoint);
+        expect(market.odds.length).toBeGreaterThan(0);
         const one = await buy('collection', 'RARE', '--drop-id', '1');
         const two = await buy('global', 'ETH');
-        async function choose(id: string, action: 'keep' | 'sell-back'): Promise<void> {
+        async function choose(id: string, payment: string, action: 'keep' | 'sell-back'): Promise<void> {
           const args = ['--opening-id', id];
           const result = await snapshot(`opening-${id}`, () =>
             read<{ status: number; offer: string }>('opening', ...args, '--wait'),
           );
           expect(result.status).toBe(2);
           expect(BigInt(result.offer)).toBeGreaterThan(0n);
+          for (let attempt = 0; attempt < 60; attempt++) {
+            const progress = await read<{ state: string; offer?: string }>('progress', ...args, ...endpoint, '--payment', payment);
+            if (progress.state === 'confirmed') {
+              expect(progress.offer).toBe(result.offer);
+              break;
+            }
+            expect(progress).toEqual({ openingId: id, state: expect.stringMatching(/^(confirming|allocating|settling)$/) });
+            expect(attempt).toBeLessThan(59);
+            await delay(2000);
+          }
           await send(`choice-${id}`, buyer, action, ...args);
         }
-        await choose(one.id, 'keep');
-        await choose(two.id, 'sell-back');
+        await choose(one.id, one.txHash, 'keep');
+        await choose(two.id, two.txHash, 'sell-back');
         while ((await rpc.getBlock()).timestamp < BigInt(drop.startsAt) + BigInt(start.duration)) await delay(3000);
         const settlement = await send<Tx & { collection: Address }>('settle', seller, 'settle', ...local);
         expect(settlement.collection).not.toBe(zeroAddress);
@@ -127,7 +140,7 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
         const claim = await send('claim', buyer, 'claim', '--reservation-id', paid.id);
         expect(claim).toMatchObject({ quantity: '100', refund: String(405n * floor) });
         const primary = await send<Tx & { openingId: string }>('open', buyer, 'open', ...local);
-        await choose(primary.openingId, 'sell-back');
+        await choose(primary.openingId, primary.txHash, 'sell-back');
         for (const [home, account] of [
           [buyer, payer],
           [seller, artist],

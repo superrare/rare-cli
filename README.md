@@ -146,12 +146,13 @@ rare packs buy --quote order.json --yes
 
 For USDC or ETH, switch `--input` and optionally set an exact `--amount-in`. Otherwise the API estimates an input. For ETH, skip approval and submit the payable `buy` directly. For ERC-20 payments, `buy --relay --api-base-url "$API"` signs an order for the API to submit. Approval alone authorizes no draw. A stale quote requires a new review. If a submission times out, check the receipt and payer nonce before retrying.
 
-After sellout or expiry, anyone can settle. The payer claims using the purchase result’s `id`. The recipient opens the filled units. The API worker reveals automatically. Save the opening ID to resume from any device.
+After sellout or expiry, anyone can settle. The payer claims using the purchase result’s `id`. The recipient opens the filled units. Pipelines sponsors settlement after two confirmations. Save the opening ID to resume from any device.
 
 ```sh
 rare packs settle --drop-id "$DROP" --yes
 rare packs claim --reservation-id "$RESERVATION" --yes
 rare packs open --drop-id "$DROP" --yes
+rare packs progress --api-base-url "$API" --opening-id "$OPENING" --payment "$TX_HASH"
 rare packs opening --opening-id "$OPENING" --wait
 rare packs keep --opening-id "$OPENING" --yes
 ```
@@ -160,15 +161,15 @@ Use `sell-back` instead of `keep` before expiry to credit the displayed RARE off
 
 #### RePacks and balances
 
-Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `inventory` for physical copies and available capacity. The quote fixes the price and payout cap. Odds reflect the snapshot and may change before assignment. A sellback immediately restores the copy.
+Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `rare packs market --api-base-url "$API"` for live odds. Add `--drop-id` for a specific collection. Use `inventory` for physical custody only. The quote fixes the price and payout cap. Odds change at assignment. Only a confirmed sellback restores a copy. Progress hides artwork until a matching settlement has a successor block.
 
 The ledger shows the operator, repackCount and openingCount. Every primary entitlement can open immediately. Paid repacks reserve one eligible copy and their maximum payout until allocation.
 
 For a read-only check, set `PACKS_RPC_URL` to a Sepolia archive endpoint and run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts`. This verifies the 100-opening primary queue and four overlapping repacks during delayed and partial allocation, then resumes the original IDs from the CLI without a signer.
 
-For an existing pilot with live inventory on drop 1, set PACKS_CONTINUOUS_JOURNAL to a new private path and use `npx vitest run test/e2e-live/packs-continuous.test.ts --config vitest.config.ts` with the test keys and service URLs below. This spends test assets and withdraws all credits for both dedicated wallets. The worker must be running. Check chain receipts before resolving any pending journal step.
+For an existing pilot with live inventory on drop 1, set PACKS_CONTINUOUS_JOURNAL to a new private path and use `npx vitest run test/e2e-live/packs-continuous.test.ts --config vitest.config.ts` with the test keys and service URLs below. This spends test assets and withdraws all credits for both dedicated wallets. Enable the Sepolia event-ingestion and Pipelines subscriptions. Check chain receipts before resolving any pending journal step.
 
-Start the private API allocation worker, then run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury and API relayer. Fund both wallets for gas, plus 1 RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
+Configure the primary Postgres database, event-ingestion and Pipelines as described in rare-api, then run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury and API relayer. Fund both wallets for gas, plus 1 RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
 
 The test creates two collections, reserves 101 of 200 and 100 of 100, claims refunds, keeps and sells editions, returns all 100 copies from the first drop, buys both repack routes and reconciles token balances, shares, locks and withdrawals. Rerun with the same journal and wallets to reuse confirmed steps. If a write is marked pending, reconcile its receipt and CLI output before editing the journal. Never clear an uncertain payment just to retry.
 
