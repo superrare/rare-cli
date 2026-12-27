@@ -43,9 +43,9 @@ it.skipIf(!process.env.PACKS_RPC_URL)('reopens the continuous Sepolia orders and
     expect((await vault.read.getOpening([id], { blockNumber: blockNumber + 2n })).status).toBe(2);
   }
   const end = { blockNumber: 12424528n };
-  for (const [id, cursor] of [[0n,3n],[1n,3n],[2n,1n]] as const) {
-    expect(await vault.read.capacityCursor([id],end)).toBe(cursor);
-    expect(await vault.read.available([id],end)).toBe(id ? 100n : 200n);
+  for (const [id, cursor] of [[0n, 3n], [1n, 3n], [2n, 1n]] as const) {
+    expect(await vault.read.capacityCursor([id], end)).toBe(cursor);
+    expect(await vault.read.available([id], end)).toBe(id ? 100n : 200n);
   }
   for (const name of ['refunds', 'escrow', 'pendingArtist', 'repackCount', 'locked'] as const) {
     expect(await vault.read[name](end)).toBe(0n);
@@ -60,6 +60,31 @@ it.skipIf(!process.env.PACKS_RPC_URL)('reopens the continuous Sepolia orders and
       expect(held).toBe(work.primary + work.stock);
     }
   }
+  // A separate CLI run paid USDC for 101 reservations and exercised a
+  // collection keep, a global ETH return and a primary return.
+  const overlapping = { blockNumber: 12424572n };
+  expect(await vault.read.repackCount(overlapping)).toBe(2n);
+  expect(await vault.read.available([0n], overlapping)).toBe(198n);
+  expect(await vault.read.pendingLocal([1n], overlapping)).toBe(1n);
+  for (const id of [204n, 205n]) {
+    expect((await vault.read.getOpening([id], overlapping)).status).toBe(1);
+  }
+  const final = { blockNumber: 12424591n };
+  const third = await vault.read.getDrop([3n], final);
+  expect(third).toMatchObject({ artist: drop.artist, reserved: 101n, sold: 100n, remaining: 99n });
+  const kept = await vault.read.getOpening([204n], final);
+  const mixed = await vault.read.getOpening([205n], final);
+  const opened = await vault.read.getOpening([206n], final);
+  expect(kept).toMatchObject({ status: 3, route: 1n, dropId: 1n });
+  expect(mixed).toMatchObject({ status: 4, route: 2n });
+  expect(opened).toMatchObject({ status: 4, route: 0n, dropId: 3n });
+  expect(await vault.read.unopened([3n, opened.collector], final)).toBe(99n);
+  expect(await vault.read.available([0n], final)).toBe(200n);
+  expect(await vault.read.locked(final)).toBe(80n * third.clearingPrice - opened.offer);
+  expect(await vault.read.credits([opened.collector], final)).toBe(0n);
+  expect(await vault.read.credits([third.artist], final)).toBe(0n);
+  const treasury = await vault.read.treasury(final);
+  expect(await vault.read.credits([treasury], final)).toBe(await vault.read.totalCredits(final));
   await withTempHome(async home => {
     await mkdir(join(home, '.rare'), { recursive: true });
     await writeFile(join(home, '.rare', 'config.json'), JSON.stringify({
