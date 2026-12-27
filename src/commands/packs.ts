@@ -86,14 +86,14 @@ const artwork = z.array(z.array(z.string().min(1)).nonempty()).length(4);
 const routes = { reserve: 0, collection: 1, global: 2 } as const;
 
 export function packsCommand(): Command {
-  const cmd = new Command('packs').description('RARE-backed Packs and RePacks on Sepolia (amounts in token base units)');
+  const cmd = new Command('packs').description('$RARE-backed Packs and RePacks on Sepolia (amounts in token base units)');
   const { read, write, drop, opening, reservation } = commands(cmd);
-  api(cmd.command('plan').description('Preview settlement, offer locks and RARE refunds'))
+  api(cmd.command('plan').description('Preview settlement, offer locks and $RARE refunds'))
     .requiredOption('--tier-counts <counts>', 'number of works by tier, e.g. 1,1,1,2')
-    .requiredOption('--floor-price-rare <amount>', 'floor price per unit in RARE base units')
+    .requiredOption('--floor-price-rare <amount>', 'floor price per unit in $RARE base units')
     .option('--reserved <count>', 'units reserved (default full supply)')
     .option('--clearing-price-rare <amount>', 'sellout price per unit')
-    .option('--deposited-rare <amount>', 'total RARE deposited')
+    .option('--deposited-rare <amount>', 'total $RARE deposited')
     .action(async (opts: {
       tierCounts: string; floorPriceRare: string; reserved?: string;
       clearingPriceRare?: string; depositedRare?: string; apiBaseUrl?: string;
@@ -107,20 +107,32 @@ export function packsCommand(): Command {
       const client = createRareClient({ apiBaseUrl: opts.apiBaseUrl }).packs;
       outputJson(opts.apiBaseUrl === undefined ? client.plan(input) : await client.planViaApi(input));
     });
-  write('create', 'Commit artwork and start a Dutch auction (100 units per distinct Super Rare)')
+  write('create-collection', 'Register immutable artwork in an empty ERC-1155 (100 units per Super Rare)')
     .requiredOption('--name <name>', 'collection name')
     .requiredOption('--symbol <symbol>', 'collection symbol')
     .requiredOption('--uris <path>', 'JSON file of four URI arrays in Common, Uncommon, Rare, Super Rare order')
-    .requiredOption('--floor-price-rare <amount>', 'RARE base units per pack', value => toPositiveInteger(value, '--floor-price-rare'))
-    .option('--starts-at <seconds>', 'Unix seconds or 0 for now', value => toNonNegativeInteger(value, '--starts-at'), 0n)
-    .action(async (opts: Target & { name: string; symbol: string; uris: string; floorPriceRare: bigint; startsAt: bigint }) => {
+    .action(async (opts: Target & { name: string; symbol: string; uris: string }) => {
       const uris = artwork.parse(await jsonFile(opts.uris));
+      transaction(await vault(opts, true).createCollection({
+        contract: opts.contract, name: opts.name, symbol: opts.symbol, uris,
+      }));
+    });
+  read('collection', 'Inspect artwork ownership, maximum supply and state (0 Ready, 1 Locked, 2 Sealed)')
+    .requiredOption('--collection <address>', 'ERC-1155 address', value => parseAddress(value, '--collection'))
+    .action(async (opts: Target & { collection: Address }) => {
+      outputJson(await vault(opts).getCollection(opts));
+    });
+  write('launch', 'Start a Dutch auction for a ready collection as its artist')
+    .requiredOption('--collection <address>', 'ERC-1155 address', value => parseAddress(value, '--collection'))
+    .requiredOption('--floor-price-rare <amount>', '$RARE base units per pack', value => toPositiveInteger(value, '--floor-price-rare'))
+    .option('--starts-at <seconds>', 'Unix seconds or 0 for now', value => toNonNegativeInteger(value, '--starts-at'), 0n)
+    .action(async (opts: Target & { collection: Address; floorPriceRare: bigint; startsAt: bigint }) => {
       transaction(await vault(opts, true).createDrop({
-        contract: opts.contract, name: opts.name, symbol: opts.symbol, uris, floorPrice: opts.floorPriceRare, startsAt: opts.startsAt,
+        contract: opts.contract, collection: opts.collection, floorPrice: opts.floorPriceRare, startsAt: opts.startsAt,
       }));
     });
 
-  api(read('quote', 'Preview payment, RARE credit, change, expiry, terms, odds and offers before committing'))
+  api(read('quote', 'Preview payment, $RARE credit, change, expiry, terms, odds and offers before committing'))
     .requiredOption('--payer <address>', 'payer', value => parseAddress(value, '--payer'))
     .option('--recipient <address>', 'collector (defaults to payer)', value => parseAddress(value, '--recipient'))
     .addOption(new Option('--route <route>', 'purchase route').choices(Object.keys(routes)).makeOptionMandatory())
@@ -128,7 +140,7 @@ export function packsCommand(): Command {
     .option('--quantity <count>', 'reservation units', value => toPositiveInteger(value, '--quantity'), 1n)
     .addOption(new Option('--input <token>', 'payment currency').choices(['RARE', 'ETH', 'USDC']).default('RARE'))
     .option('--amount-in <amount>', 'exact input in wei or USDC base units')
-    .option('--max-rare <amount>', 'total reservation deposit in RARE base units')
+    .option('--max-rare <amount>', 'total reservation deposit in $RARE base units')
     .option('--slippage-bps <bps>', 'swap tolerance in basis points')
     .action(async (opts: Preview) => {
       if (opts.route === 'global' && opts.dropId !== undefined) throw new Error('Omit --drop-id for global repacks.');
@@ -139,11 +151,11 @@ export function packsCommand(): Command {
         amountIn: opts.amountIn, maxRare: opts.maxRare,
         slippageBps: opts.slippageBps === undefined ? undefined : Number(toNonNegativeInteger(opts.slippageBps, '--slippage-bps')),
       });
-      const rare = (amount: string): string => `${formatUnits(BigInt(amount), 18)} RARE`;
+      const rare = (amount: string): string => `${formatUnits(BigInt(amount), 18)} $RARE`;
       outputJson({
         review: {
           route: opts.route,
-          inputCost: `${formatUnits(BigInt(quote.order.amountIn), opts.input === 'USDC' ? 6 : 18)} ${opts.input}`,
+          inputCost: `${formatUnits(BigInt(quote.order.amountIn), opts.input === 'USDC' ? 6 : 18)} ${opts.input === 'RARE' ? '$RARE' : opts.input}`,
           credit: rare(quote.order.maxRare), unitPrice: rare(quote.unitPriceRare),
           minimumReceived: rare(quote.order.minOut), expectedChange: rare(quote.change),
           priceImpact: `${formatUnits(BigInt(quote.priceImpactBps), 2)}%`,
@@ -169,25 +181,20 @@ export function packsCommand(): Command {
       const request = { contract: opts.contract, order };
       transaction(opts.relay ? await client.relay(request) : await client.buy(request));
     });
-  drop(write('settle', 'Finalize a sale and issue its funded collection'))
+  drop(write('settle', 'Mint filled hundreds or unlock an unfunded collection'))
     .action(async (opts: Drop) => { transaction(await vault(opts, true).settle(opts)); });
-  reservation(write('claim', 'Claim unopened packs and credit RARE refunds to the payer'))
+  reservation(write('claim', 'Claim packs, request filled draws and credit the payer’s $RARE refund'))
     .action(async (opts: Target & { reservationId: bigint }) => { transaction(await vault(opts, true).claim(opts)); });
-  batch(drop(write('open', 'Request a primary draw')))
-    .action(async (opts: Drop & Batch) => {
-      const client = vault(opts, true);
-      transaction(opts.quantity === 1n ? await client.openPack(opts) : await client.openBatch(opts));
-    });
   opening(write('keep', 'Claim the artwork, including after expiry'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).keep(opts)); });
-  batch(opening(write('sell-back', 'Take each displayed RARE offer and return the artwork')))
+  batch(opening(write('sell-back', 'Take each displayed $RARE offer and return the artwork')))
     .action(async (opts: Opening & Batch) => {
       const client = vault(opts, true);
       transaction(opts.quantity === 1n ? await client.sellBack(opts) : await client.sellBackBatch(opts));
     });
   opening(write('expire', 'Release an expired offer, preserving the collector’s keep'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).expire(opts)); });
-  write('withdraw', 'Withdraw all RARE credits for the connected wallet')
+  write('withdraw', 'Withdraw all $RARE credits for the connected wallet')
     .action(async (opts: Target) => { transaction(await vault(opts, true).withdraw(opts)); });
   drop(read('status', 'Inspect a drop and its collection'))
     .action(async (opts: Drop) => {
@@ -199,7 +206,7 @@ export function packsCommand(): Command {
     });
   reservation(read('reservation', 'Inspect a reservation'))
     .action(async (opts: Target & { reservationId: bigint }) => { outputJson(await vault(opts).getReservation(opts)); });
-  opening(read('opening', 'Inspect a draw, its deadline and RARE offer'))
+  opening(read('opening', 'Inspect a draw, its deadline and $RARE offer'))
     .option('--wait', 'wait for automatic allocation without submitting a transaction')
     .action(async (opts: Opening & { wait?: boolean }) => {
       const client = vault(opts);
@@ -213,14 +220,11 @@ export function packsCommand(): Command {
       if (!work) throw new Error('Unknown artwork in the settled opening.');
       outputJson({ ...result, openingId: opts.openingId, tier: work.tier });
     });
-  drop(read('unopened', 'Read unspent primary draws'))
-    .requiredOption('--account <address>', 'collector', value => parseAddress(value, '--account'))
-    .action(async (opts: Drop & { account: Address }) => { outputJson({ unopened: await vault(opts).unopened(opts) }); });
-  read('credits', 'Read withdrawable RARE')
+  read('credits', 'Read withdrawable $RARE')
     .requiredOption('--account <address>', 'credit holder', value => parseAddress(value, '--account'))
     .action(async (opts: Target & { account: Address }) => { outputJson({ creditsRare: await vault(opts).credits(opts) }); });
   api(opening(read('progress', 'Read confirmation progress without exposing a pending assignment')))
-    .option('--payment <hash>', 'original buy or opening hash')
+    .option('--payment <hash>', 'original buy or claim transaction hash')
     .action(async (opts: Opening & { payment?: `0x${string}` }) => {
       outputJson(await vault(opts).progress({ contract: opts.contract, openingId: String(opts.openingId), payment: opts.payment }));
     });
@@ -238,7 +242,7 @@ export function packsCommand(): Command {
       const pending = await client.repackCount(opts);
       outputJson({ works: rows.flat(), pending, available: pending === 0n ? await client.available(opts) : undefined });
     });
-  read('ledger', 'Read RARE liabilities, free reserve, addresses and timing')
+  read('ledger', 'Read $RARE liabilities, free reserve, addresses and timing')
     .action(async (opts: Target) => {
       const client = vault(opts);
       const [rare, usdc, treasury, adapter, duration, offerDuration, cashFloor, freeCash, escrow, refunds,

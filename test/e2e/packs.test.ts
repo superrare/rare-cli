@@ -40,7 +40,10 @@ describe('Sepolia Packs CLI', () => {
         [['quote', ...target, '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'global', '--drop-id', '1'], 'Omit --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'collection', '--drop-id', '1', '--quantity', '2'], 'quantity'],
-        [['open', ...target, '--drop-id', '1', '--yes'], 'Configure a Sepolia wallet'],
+        [['create-collection', ...target, '--name', 'Test', '--symbol', 'T', '--uris', 'missing.json'], 'requires --yes'],
+        [['launch', ...target, '--collection', payer, '--floor-price-rare', '100'], 'requires --yes'],
+        [['claim', ...target, '--reservation-id', '1'], 'requires --yes'],
+        [['claim', ...target, '--reservation-id', '1', '--yes'], 'Configure a Sepolia wallet'],
       ] as const) {
         const result = await runCli([...cli, ...args], { home, env: { RARE_SKIP_CONFIRMATION: '0' } });
         expect(result.code).toBe(1);

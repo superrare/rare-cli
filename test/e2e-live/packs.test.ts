@@ -8,14 +8,10 @@ import { sepolia } from 'viem/chains';
 import { expect, it } from 'vitest';
 import { parseAddress, parsePrivateKey, requireInput } from '../../src/input-core.js';
 import { withTempHome } from '../helpers/cli.js';
-import { E2E_BATCH_BASE_URI } from './helpers/live-cli-fixture.js';
-import { configure, resume, type Tx } from './helpers/packs.js';
+import { claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
 
-type Created = Tx & { dropId: string; startsAt: string };
 type Purchase = Tx & { id: string; due: string; change: string };
 type Settlement = Tx & { collection: Address; clearingPrice: string; gross: string };
-type Claimed = Tx & { refund: string; quantity: string };
-type Opened = Tx & { openingId: string };
 type Reveal = { dropId: string; tokenId: string; tier: string; offer: string; openingId: string };
 type Inventory = {
   works: { dropId: string; tokenId: string; primary: string; stock: string; originalOffer: string }[];
@@ -51,7 +47,8 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     expect(artist).not.toBe(collector);
     await configure(seller, artistKey, rpcUrl);
     await configure(buyer, buyerKey, rpcUrl);
-    const { read, send, snapshot, done } = await resume(env('JOURNAL'), contract, [contract, artist, collector].join('/'), buyer);
+    const runner = await resume(env('JOURNAL'), contract, [contract, artist, collector].join('/'), buyer);
+    const { read, send, snapshot, done } = runner;
     const start = await snapshot('ledger-before', () => read<Ledger>('ledger'));
     expect([artist, collector]).not.toContain(start.treasury);
     expect(start).toMatchObject({ totalCredits: '0', locked: '0', escrow: '0', refunds: '0', pendingArtist: '0' });
@@ -61,16 +58,9 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       artist: String(await balance(artist)), collector: String(await balance(collector)),
       usdc: String(await balance(collector, start.usdc)),
     }));
-    expect(BigInt(initial.collector)).toBeGreaterThanOrEqual(1000n * floor);
+    expect(BigInt(initial.collector)).toBeGreaterThanOrEqual(1005n * floor);
     expect(BigInt(initial.usdc)).toBeGreaterThanOrEqual(100000n);
 
-    async function create(label: string, price: bigint, hundreds: number): Promise<Created> {
-      const path = join(seller, `${label}.json`);
-      const uri = (id: number): string => `${E2E_BATCH_BASE_URI}/${id}.json`;
-      await writeFile(path, JSON.stringify([[uri(1)], [uri(2)], [uri(3)], Array.from({ length: hundreds }, (_, i) => uri(4 + i))]));
-      return send(`create-${label}`, seller, 'create', '--name', `Packs ${label}`, '--symbol', `PACK${label}`,
-        '--uris', path, '--floor-price-rare', String(price));
-    }
     async function buy(step: string, route: 'reserve' | 'collection' | 'global', input: 'ETH' | 'USDC' | 'RARE',
       ...args: string[]): Promise<Purchase> {
       if (done(step)) return send(step, buyer, 'buy');
@@ -95,57 +85,62 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const plan = await read('plan', ...api, '--tier-counts', '1,1,1,2', '--reserved', '101',
       '--floor-price-rare', String(floor), '--deposited-rare', String(deposit));
     expect(plan).toMatchObject({ sold: 100, refunded: 1, refundRare: String(deposit - 100n * floor) });
-    const a = await create('A', floor, 2);
+    const failed = await launch(runner, seller, artist, 'A', floor, 2);
+    const old = ['--drop-id', failed.dropId];
+    const gift = await buy('gift', 'reserve', 'RARE', ...old, '--recipient', artist, '--max-rare', String(5n * floor));
+    while ((await rpc.getBlock()).timestamp < BigInt(failed.startsAt) + BigInt(start.duration)) await delay(5000);
+    expect(await send('settle-failed', buyer, 'settle', ...old)).toMatchObject({
+      sold: '0', gross: '0', reserve: '0', collection: failed.collection,
+    });
+    expect(await snapshot('ready-again', () => read('collection', '--collection', failed.collection))).toMatchObject({ state: 0 });
+    const relaunched = await send<Tx & { dropId: string; startsAt: string }>(
+      'relaunch', seller, 'launch', '--collection', failed.collection, '--floor-price-rare', String(floor),
+    );
+    const a = { ...relaunched, collection: failed.collection };
+    expect(a.dropId).not.toBe(failed.dropId);
     const dropA = ['--drop-id', a.dropId];
+    // The old payer can still claim the refund even though the gift named a different recipient.
+    const refund = await send('refund-gift', buyer, 'claim', '--reservation-id', gift.id);
+    expect(refund).toMatchObject({ openingId: '0', quantity: '0', refund: gift.due });
+    expect(await read('reservation', '--reservation-id', gift.id)).toMatchObject({
+      claimed: true, requested: '0', payer: collector, recipient: artist,
+    });
     const partial = await buy('partial', 'reserve', 'ETH', ...dropA, '--quantity', '101', '--max-rare', String(deposit));
-    const b = await create('B', 2n * floor, 1);
+    const b = await launch(runner, seller, artist, 'B', 2n * floor, 1);
     const dropB = ['--drop-id', b.dropId];
     const full = await buy('full', 'reserve', 'RARE', ...dropB, '--quantity', '100', '--max-rare', String(1000n * floor));
     const second = await send<Settlement>('settle-B', seller, 'settle', ...dropB);
     expect(BigInt(second.clearingPrice)).toBeGreaterThan(floor);
-    const claimB = await send<Claimed>('claim-B', buyer, 'claim', '--reservation-id', full.id);
-    expect(claimB).toMatchObject({ quantity: '100', refund: String(BigInt(full.due) - BigInt(second.gross)) });
+    expect(second.collection).toBe(b.collection);
+    const claimB = await claimHundred(runner, buyer, full.id, BigInt(full.due) - BigInt(second.gross));
 
     async function primary(choice: 'keep' | 'sell-back'): Promise<Reveal> {
-      const draw = await send<Opened>(`open-${choice}`, buyer, 'open', ...dropB);
-      const args = ['--opening-id', draw.openingId];
+      const id = BigInt(claimB.openingId) + (choice === 'keep' ? 0n : 1n);
+      const args = ['--opening-id', String(id)];
       const tx = await snapshot(`reveal-${choice}`, () => read<Reveal>('opening', ...args, '--wait'));
       expect(tx.offer).toBe(String(BigInt(second.clearingPrice) * [55n, 100n, 275n, 1000n][Number(tx.tier)]! / 100n));
       await send(choice, buyer, choice, ...args);
       return tx;
     }
     const kept = await primary('keep');
-    const sold = await primary('sell-back');
+    await primary('sell-back');
     while ((await rpc.getBlock()).timestamp < BigInt(a.startsAt) + BigInt(start.duration)) await delay(5000);
     const first = await send<Settlement>('settle-A', seller, 'settle', ...dropA);
     expect(first).toMatchObject({ sold: '100', clearingPrice: String(floor) });
     expect(first.collection).not.toBe(second.collection);
-    const claimA = await send<Claimed>('claim-A', buyer, 'claim', '--reservation-id', partial.id);
-    expect(claimA).toMatchObject({ quantity: '100', refund: String(deposit - 100n * floor) });
-
-    // Queue all 100 entitlements without waiting for any previous draw.
-    async function queue(i: number): Promise<Opened[]> {
-      if (i === 10) return [];
-      const next = await send<Opened>(`open-batch-${i}`, buyer, 'open', ...dropA, '--quantity', '10');
-      return [next, ...await queue(i + 1)];
-    }
-    const batches = await queue(0);
-    for (const draw of batches) {
-      const last = String(BigInt(draw.openingId) + 9n);
-      const result = await snapshot(`revealed-${last}`, () => read<Reveal>('opening', '--opening-id', last, '--wait'));
-      const sales = await send<Tx & { events: { offer: string }[] }>(`return-${last}`, buyer, 'sell-back',
-        '--opening-id', draw.openingId, '--quantity', '10');
-      expect(sales.events).toHaveLength(10);
-      expect(sales.events[9]?.offer).toBe(result.offer);
-    }
+    expect(first.collection).toBe(a.collection);
+    const claimA = await claimHundred(runner, buyer, partial.id, deposit - 100n * floor);
+    expect(await returnHundred(runner, buyer, claimA, a.dropId)).toBe(80n * floor);
+    await snapshot('last-B', () =>
+      read('opening', '--opening-id', String(BigInt(claimB.openingId) + 99n), '--wait'),
+    );
+    expect(await read('status', ...dropB)).toMatchObject({ pendingPrimary: '0', remaining: '0' });
     const stock = (...args: string[]): Promise<Inventory> => read<Inventory>('inventory', ...args);
     const before = await snapshot('A-stock', () => stock(...dropA));
     expect(before.available).toBe('100');
-    expect(before.works.map(w => w.stock)).toEqual(['80', '15', '4', '1']);
+    expect(before.works.filter(w => w.stock !== '0').map(w => w.stock)).toEqual(['80', '15', '4', '1']);
     const pool = await snapshot('global-stock', () => stock());
     expect(pool.available).toBe('101');
-    expect(await read('unopened', ...dropB, '--account', collector)).toEqual({ unopened: '98' });
-    expect(await read('unopened', ...dropA, '--account', collector)).toEqual({ unopened: '0' });
 
     async function repack(route: 'collection' | 'global', inventory: Inventory): Promise<{ tx: Purchase; draw: Reveal }> {
       const single = route === 'collection';
@@ -163,8 +158,13 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const collection = await repack('collection', before);
     expect(collection.draw.dropId).toBe(a.dropId);
     const global = await repack('global', await snapshot('repriced', () => stock()));
+    // Close the other 98 confirmed offers, leaving no primary liabilities at the end.
+    const unsold = BigInt(claimB.openingId) + 2n;
+    for (const [offset, count] of [[0n, '50'], [50n, '48']] as const) {
+      await send(`sell-B-${offset}`, buyer, 'sell-back', '--opening-id', String(unsold + offset), '--quantity', count);
+    }
     const final = await stock();
-    expect(final.available).toBe('100');
+    expect(final.available).toBe('198');
 
     for (const [drop, sale] of [[a, first], [b, second]] as const) {
       const address = sale.collection;
@@ -189,23 +189,22 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const gross = [first.gross, second.gross, collection.tx.due, global.tx.due].map(BigInt);
     const artistDue = gross.reduce((a, p) => a + p / 10n, 0n);
     const fees = gross.reduce((a, p) => a + p / 20n, 0n);
-    const buybacks = 80n * floor + sum([sold.offer, collection.draw.offer]);
-    const collectorDue = sum([claimA.refund, claimB.refund]) + buybacks;
-    const outstanding = 80n * BigInt(second.clearingPrice) - sum([kept.offer, sold.offer]);
-    const free = gross.reduce((total, p) => total + p, BigInt(start.freeCash)) - artistDue - fees - buybacks - outstanding;
+    const buybacks = 80n * (floor + BigInt(second.clearingPrice)) - BigInt(kept.offer) + BigInt(collection.draw.offer);
+    const collectorDue = sum([gift.due, claimA.refund, claimB.refund]) + buybacks;
+    const free = gross.reduce((total, p) => total + p, BigInt(start.freeCash)) - artistDue - fees - buybacks;
     for (const [home, account, expected] of [[seller, artist, artistDue], [buyer, collector, collectorDue]] as const) {
       expect(await send(`withdraw-${account}`, home, 'withdraw')).toMatchObject({ amount: String(expected) });
       expect(await read('credits', '--account', account)).toEqual({ creditsRare: '0' });
     }
     expect(await balance(artist)).toBe(BigInt(initial.artist) + artistDue);
     const change = sum([partial.change, full.change, collection.tx.change, global.tx.change]);
-    expect(await balance(collector)).toBe(BigInt(initial.collector) - BigInt(full.due) + change + collectorDue);
+    expect(await balance(collector)).toBe(BigInt(initial.collector) - sum([gift.due, full.due]) + change + collectorDue);
     expect(await balance(collector, start.usdc)).toBe(BigInt(initial.usdc) - 100000n);
     expect(await read('credits', '--account', start.treasury)).toEqual({ creditsRare: String(fees) });
     const end = await read<Ledger>('ledger');
     expect(end).toMatchObject({
       totalCredits: String(fees), repackCount: '0', pendingArtist: '0', refunds: '0', escrow: '0',
-      locked: String(outstanding), freeCash: String(free),
+      locked: '0', freeCash: String(free),
     });
     expect(await balance(contract)).toBe(sum([end.freeCash, end.locked, end.totalCredits]));
     console.error('[packs] reconciled', { first: first.collection, second: second.collection, artistDue, collectorDue, fees, change, end });

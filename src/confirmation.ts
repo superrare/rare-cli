@@ -8,11 +8,11 @@ export type ConfirmationDecision = 'skip' | 'prompt' | 'reject-json' | 'reject-n
 
 const confirmationRequiredCommands = new Set([
   'rare packs approve',
-  'rare packs create',
+  'rare packs create-collection',
+  'rare packs launch',
   'rare packs buy',
   'rare packs settle',
   'rare packs claim',
-  'rare packs open',
   'rare packs keep',
   'rare packs sell-back',
   'rare packs expire',

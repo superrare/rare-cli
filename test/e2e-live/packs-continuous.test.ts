@@ -8,12 +8,10 @@ import { sepolia } from 'viem/chains';
 import { expect, it } from 'vitest';
 import { parsePrivateKey, requireInput } from '../../src/input-core.js';
 import { withTempHome } from '../helpers/cli.js';
-import { E2E_BATCH_BASE_URI } from './helpers/live-cli-fixture.js';
-import { configure, resume, type Tx } from './helpers/packs.js';
+import { claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
 import { getPacksAddress } from '@rareprotocol/rare-sdk/contracts';
 
 type Paid = Tx & { id: string; due: string; change: string };
-type Sale = Tx & { dropId: string; startsAt: string };
 type State = {
   rare: Address;
   usdc: Address;
@@ -42,30 +40,16 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
         expect(await rpc.getChainId()).toBe(11155111);
         await configure(seller, artistKey, env('RPC_URL'));
         await configure(buyer, key, env('RPC_URL'));
-        const { send, read, snapshot, done } = await resume(
+        const runner = await resume(
           env('CONTINUOUS_JOURNAL'),
           contract,
           [contract, artist, payer].join('/'),
           buyer,
         );
+        const { send, read, snapshot, done } = runner;
         const start = await snapshot('before', () => read<State>('ledger'));
         const floor = 10n ** 14n;
-        const path = join(seller, 'drop.json');
-        const uri = (i: number): string => `${E2E_BATCH_BASE_URI}/${i}.json`;
-        await writeFile(path, JSON.stringify([[uri(1)], [uri(2)], [uri(3)], [uri(4), uri(5)]]));
-        const drop = await send<Sale>(
-          'create',
-          seller,
-          'create',
-          '--name',
-          'Continuous Pilot B',
-          '--symbol',
-          'PACKB',
-          '--uris',
-          path,
-          '--floor-price-rare',
-          String(floor),
-        );
+        const drop = await launch(runner, seller, artist, 'B', floor, 2);
         const local = ['--drop-id', drop.dropId];
         async function buy(
           route: 'reserve' | 'collection' | 'global',
@@ -137,10 +121,14 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
         const settlement = await send<Tx & { collection: Address }>('settle', seller, 'settle', ...local);
         expect(settlement.collection).not.toBe(zeroAddress);
         expect(settlement).toMatchObject({ sold: '100', clearingPrice: String(floor) });
-        const claim = await send('claim', buyer, 'claim', '--reservation-id', paid.id);
-        expect(claim).toMatchObject({ quantity: '100', refund: String(405n * floor) });
-        const primary = await send<Tx & { openingId: string }>('open', buyer, 'open', ...local);
-        await choose(primary.openingId, primary.txHash, 'sell-back');
+        expect(settlement.collection).toBe(drop.collection);
+        expect(await read('collection', '--collection', drop.collection)).toMatchObject({ state: 2 });
+        const claim = await claimHundred(runner, buyer, paid.id, 405n * floor);
+        expect(await returnHundred(runner, buyer, claim, drop.dropId)).toBe(80n * floor);
+        const primary = ['--opening-id', claim.openingId];
+        expect(await read('progress', ...primary, ...endpoint, '--payment', claim.txHash)).toMatchObject({
+          state: 'confirmed', dropId: drop.dropId, collector: payer,
+        });
         for (const [home, account] of [
           [buyer, payer],
           [seller, artist],
@@ -152,7 +140,7 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           expect(tx).toMatchObject({ amount: credits.creditsRare });
         }
         const end = await read<State>('ledger');
-        expect(end).toMatchObject({ pendingArtist: '0', refunds: '0', escrow: '0' });
+        expect(end).toMatchObject({ pendingArtist: '0', refunds: '0', escrow: '0', locked: start.locked });
         const cash = await rpc.readContract({
           address: start.rare,
           abi: erc20Abi,
