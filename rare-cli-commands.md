@@ -62,13 +62,13 @@ rare packs plan [--api-base-url <url>] --tier-counts <counts> --floor-price-rare
 rare packs create-collection [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --name <name> --symbol <symbol> --uris <path>
 rare packs collection [--contract <address>] [--chain <chain>] [--chain-id <id>] --collection <address>
 rare packs launch [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --collection <address> --floor-price-rare <amount> [--starts-at <seconds>]
-rare packs quote [--contract <address>] [--chain <chain>] [--chain-id <id>] [--api-base-url <url>] --payer <address> [--recipient <address>] --route <route> [--drop-id <id>] [--quantity <count>] [--input <token>] [--amount-in <amount>] [--max-rare <amount>] [--slippage-bps <bps>]
+rare packs quote [--contract <address>] [--chain <chain>] [--chain-id <id>] [--api-base-url <url>] --payer <address> [--recipient <address>] --route <route> [--drop-id <id>] [--quantity <count>] [--input <token>] [--credit <amount>] [--amount-in <amount>] [--max-rare <amount>] [--slippage-bps <bps>]
 rare packs approve [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --quote <path>
 rare packs buy [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --quote <path> [--api-base-url <url>] [--relay]
 rare packs settle [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --drop-id <id>
 rare packs claim [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --reservation-id <id>
-rare packs keep [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
-rare packs sell-back [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id> [--quantity <count>]
+rare packs recover-claim [--contract <address>] [--chain <chain>] [--chain-id <id>] --reservation-id <id> --tx-hash <hash>
+rare packs decide [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] [--keep <ids>] [--sell <ids>]
 rare packs expire [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes] --opening-id <id>
 rare packs withdraw [--contract <address>] [--chain <chain>] [--chain-id <id>] [--yes]
 rare packs status [--contract <address>] [--chain <chain>] [--chain-id <id>] --drop-id <id>
@@ -76,7 +76,7 @@ rare packs reservation [--contract <address>] [--chain <chain>] [--chain-id <id>
 rare packs opening [--contract <address>] [--chain <chain>] [--chain-id <id>] --opening-id <id> [--wait]
 rare packs credits [--contract <address>] [--chain <chain>] [--chain-id <id>] --account <address>
 rare packs progress [--contract <address>] [--chain <chain>] [--chain-id <id>] --opening-id <id> [--api-base-url <url>] [--payment <hash>]
-rare packs market [--contract <address>] [--chain <chain>] [--chain-id <id>] [--api-base-url <url>] [--drop-id <id>]
+rare packs market [--contract <address>] [--chain <chain>] [--chain-id <id>] [--api-base-url <url>] [--drop-id <id>] [--auction] [--quantity <count>] [--input <token>] [--credit <amount>] [--payer <address>]
 rare packs inventory [--contract <address>] [--chain <chain>] [--chain-id <id>] [--drop-id <id>]
 rare packs ledger [--contract <address>] [--chain <chain>] [--chain-id <id>]
 

@@ -8,7 +8,7 @@ import { sepolia } from 'viem/chains';
 import { expect, it } from 'vitest';
 import { parsePrivateKey, requireInput } from '../../src/input-core.js';
 import { withTempHome } from '../helpers/cli.js';
-import { claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
+import { awaitSettlement, claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
 import { getPacksAddress } from '@rareprotocol/rare-sdk/contracts';
 
 type Paid = Tx & { id: string; due: string; change: string };
@@ -49,6 +49,19 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
         const { send, read, snapshot, done } = runner;
         const start = await snapshot('before', () => read<State>('ledger'));
         const floor = 10n ** 14n;
+        const credit = 10n ** 12n;
+        const balance = (address: Address, account: Address, blockNumber?: bigint): Promise<bigint> =>
+          rpc.readContract({ address, abi: erc20Abi, functionName: 'balanceOf', args: [account], blockNumber });
+        expect(payer).not.toBe(artist);
+        if (!done('reserve')) {
+          expect(await balance(start.usdc, payer)).toBeGreaterThanOrEqual(100000n);
+          expect(await rpc.getBalance({ address: payer })).toBeGreaterThan(10n ** 14n);
+          expect(await rpc.getBalance({ address: artist })).toBeGreaterThan(0n);
+        }
+        if (!done('collection')) {
+          const initial = await read<{ creditsRare: string }>('credits', '--account', payer);
+          expect(BigInt(initial.creditsRare)).toBeGreaterThanOrEqual(credit);
+        }
         const drop = await launch(runner, seller, artist, 'B', floor, 2);
         const local = ['--drop-id', drop.dropId];
         async function buy(
@@ -71,7 +84,13 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           );
           if (input === 'USDC') expect(BigInt(q.order.amountIn)).toBeLessThanOrEqual(100000n);
           if (input === 'ETH') expect(BigInt(q.order.amountIn)).toBeLessThanOrEqual(100000000000000n);
-          if (input === 'RARE') expect(BigInt(q.order.amountIn)).toBeLessThanOrEqual(10n ** 16n);
+          if (input === 'RARE') {
+            expect(BigInt(q.order.amountIn)).toBeLessThanOrEqual(10n ** 16n);
+            expect(q.order.credit).toBe(String(credit));
+            expect(BigInt(q.order.amountIn) + credit).toBe(BigInt(q.order.maxRare));
+            expect(await balance(start.rare, payer)).toBeGreaterThanOrEqual(BigInt(q.order.amountIn));
+          }
+          expect(q.order.recipient.toLowerCase()).toBe((route === 'reserve' ? artist : payer).toLowerCase());
           const file = join(buyer, `${route}.json`);
           await writeFile(file, JSON.stringify(q));
           if (input !== 'ETH') await send(`approve-${route}`, buyer, 'approve', '--quote', file);
@@ -83,6 +102,7 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           'reserve',
           'USDC',
           ...local,
+          '--recipient', artist,
           '--quantity',
           '101',
           '--max-rare',
@@ -91,12 +111,16 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           '100000',
         );
         expect(BigInt(paid.change)).toBeGreaterThan(0n);
+        const paidAt = BigInt(paid.blockNumber);
+        expect(await balance(start.rare, artist, paidAt) - await balance(start.rare, artist, paidAt - 1n)).toBe(BigInt(paid.change));
+        expect(await balance(start.rare, payer, paidAt)).toBe(await balance(start.rare, payer, paidAt - 1n));
         const endpoint = ['--api-base-url', env('API_URL')];
-        const market = await read<{ odds: unknown[] }>('market', ...endpoint);
+        const market = await snapshot('market', () => read<{ odds: unknown[] }>('market', ...endpoint,
+          '--drop-id', '1', '--payer', payer, '--credit', String(credit)));
         expect(market.odds.length).toBeGreaterThan(0);
-        const one = await buy('collection', 'RARE', '--drop-id', '1');
+        const one = await buy('collection', 'RARE', '--drop-id', '1', '--credit', String(credit));
         const two = await buy('global', 'ETH');
-        async function choose(id: string, payment: string, action: 'keep' | 'sell-back'): Promise<void> {
+        async function reveal(id: string, payment: string): Promise<string> {
           const args = ['--opening-id', id];
           const result = await snapshot(`opening-${id}`, () =>
             read<{ status: number; offer: string }>('opening', ...args, '--wait'),
@@ -113,21 +137,23 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
             expect(attempt).toBeLessThan(59);
             await delay(2000);
           }
-          await send(`choice-${id}`, buyer, action, ...args);
+          return result.offer;
         }
-        await choose(one.id, one.txHash, 'keep');
-        await choose(two.id, two.txHash, 'sell-back');
+        await reveal(one.id, one.txHash);
+        const sold = await reveal(two.id, two.txHash);
+        const mixed = await send('mixed', buyer, 'decide', '--keep', one.id, '--sell', two.id);
+        expect(mixed).toMatchObject({ kept: [{ openingId: one.id }], sold: [{ openingId: two.id, offer: sold }] });
         while ((await rpc.getBlock()).timestamp < BigInt(drop.startsAt) + BigInt(start.duration)) await delay(3000);
-        const settlement = await send<Tx & { collection: Address }>('settle', seller, 'settle', ...local);
+        const settlement = await awaitSettlement(runner, rpc, 'settle', drop.dropId, paid);
         expect(settlement.collection).not.toBe(zeroAddress);
         expect(settlement).toMatchObject({ sold: '100', clearingPrice: String(floor) });
         expect(settlement.collection).toBe(drop.collection);
         expect(await read('collection', '--collection', drop.collection)).toMatchObject({ state: 2 });
-        const claim = await claimHundred(runner, buyer, paid.id, 405n * floor);
-        expect(await returnHundred(runner, buyer, claim, drop.dropId)).toBe(80n * floor);
+        const claim = await claimHundred(runner, seller, paid.id, 405n * floor);
+        expect(await returnHundred(runner, seller, claim, drop.dropId)).toBe(80n * floor);
         const primary = ['--opening-id', claim.openingId];
         expect(await read('progress', ...primary, ...endpoint, '--payment', claim.txHash)).toMatchObject({
-          state: 'confirmed', dropId: drop.dropId, collector: payer,
+          state: 'confirmed', dropId: drop.dropId, collector: artist,
         });
         for (const [home, account] of [
           [buyer, payer],
@@ -138,6 +164,7 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL)(
           );
           const tx = await send(`withdraw-${account}`, home, 'withdraw');
           expect(tx).toMatchObject({ amount: credits.creditsRare });
+          expect(await read('credits', '--account', account)).toEqual({ creditsRare: '0' });
         }
         const end = await read<State>('ledger');
         expect(end).toMatchObject({ pendingArtist: '0', refunds: '0', escrow: '0', locked: start.locked });

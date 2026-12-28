@@ -13,12 +13,11 @@ import { getActiveChain } from '../config.js';
 type Target = ChainOptions & { contract: Address; apiBaseUrl?: string };
 type Drop = Target & { dropId: bigint };
 type Opening = Target & { openingId: bigint };
-type Batch = { quantity: bigint };
 type Checkout = Target & { quote: string; relay?: boolean };
 type Preview = Target & {
   payer: Address; recipient?: Address; route: 'reserve' | 'collection' | 'global';
   dropId?: bigint; quantity: bigint; input: 'ETH' | 'USDC' | 'RARE';
-  amountIn?: string; maxRare?: string; slippageBps?: string;
+  credit?: string; amountIn?: string; maxRare?: string; slippageBps?: string;
 };
 
 function sepoliaClient(opts: Target, write = false): RareClient {
@@ -70,8 +69,8 @@ function api(cmd: Command): Command {
   return cmd.option('--api-base-url <url>', 'Rare API base URL');
 }
 
-function batch(cmd: Command): Command {
-  return cmd.option('--quantity <count>', 'number of consecutive openings (1–50)', value => toPositiveInteger(value, '--quantity'), 1n);
+function ids(value: string): bigint[] {
+  return value.split(',').map(id => toPositiveInteger(id, 'opening ID'));
 }
 
 function checkout(cmd: Command): Command {
@@ -134,11 +133,12 @@ export function packsCommand(): Command {
 
   api(read('quote', 'Preview payment, $RARE credit, change, expiry, terms, odds and offers before committing'))
     .requiredOption('--payer <address>', 'payer', value => parseAddress(value, '--payer'))
-    .option('--recipient <address>', 'collector (defaults to payer)', value => parseAddress(value, '--recipient'))
+    .option('--recipient <address>', 'receives artwork, refunds and change (defaults to payer)', value => parseAddress(value, '--recipient'))
     .addOption(new Option('--route <route>', 'purchase route').choices(Object.keys(routes)).makeOptionMandatory())
     .option('--drop-id <id>', 'required for reserve and collection', value => toPositiveInteger(value, '--drop-id'))
     .option('--quantity <count>', 'reservation units', value => toPositiveInteger(value, '--quantity'), 1n)
     .addOption(new Option('--input <token>', 'payment currency').choices(['RARE', 'ETH', 'USDC']).default('RARE'))
+    .option('--credit <amount>', 'apply your own $RARE credits in base units')
     .option('--amount-in <amount>', 'exact input in wei or USDC base units')
     .option('--max-rare <amount>', 'total reservation deposit in $RARE base units')
     .option('--slippage-bps <bps>', 'swap tolerance in basis points')
@@ -148,7 +148,7 @@ export function packsCommand(): Command {
       const quote = await vault(opts).quote({
         contract: opts.contract, payer: opts.payer, recipient: opts.recipient, route: routes[opts.route],
         dropId: String(opts.dropId ?? 0n), quantity: String(opts.quantity), input: opts.input,
-        amountIn: opts.amountIn, maxRare: opts.maxRare,
+        credit: opts.credit, amountIn: opts.amountIn, maxRare: opts.maxRare,
         slippageBps: opts.slippageBps === undefined ? undefined : Number(toNonNegativeInteger(opts.slippageBps, '--slippage-bps')),
       });
       const rare = (amount: string): string => `${formatUnits(BigInt(amount), 18)} $RARE`;
@@ -156,7 +156,8 @@ export function packsCommand(): Command {
         review: {
           route: opts.route,
           inputCost: `${formatUnits(BigInt(quote.order.amountIn), opts.input === 'USDC' ? 6 : 18)} ${opts.input === 'RARE' ? '$RARE' : opts.input}`,
-          credit: rare(quote.order.maxRare), unitPrice: rare(quote.unitPriceRare),
+          recipient: quote.order.recipient, quantity: quote.order.quantity, creditApplied: rare(quote.order.credit),
+          total: rare(quote.order.maxRare), unitPrice: rare(quote.unitPriceRare),
           minimumReceived: rare(quote.order.minOut), expectedChange: rare(quote.change),
           priceImpact: `${formatUnits(BigInt(quote.priceImpactBps), 2)}%`,
           expiresAt: new Date(Number(quote.order.deadline) * 1000).toISOString(),
@@ -183,14 +184,18 @@ export function packsCommand(): Command {
     });
   drop(write('settle', 'Mint filled hundreds or unlock an unfunded collection'))
     .action(async (opts: Drop) => { transaction(await vault(opts, true).settle(opts)); });
-  reservation(write('claim', 'Claim packs, request filled draws and credit the payer’s $RARE refund'))
+  reservation(write('claim', 'Claim packs, request filled draws and credit the recipient’s $RARE refund'))
     .action(async (opts: Target & { reservationId: bigint }) => { transaction(await vault(opts, true).claim(opts)); });
-  opening(write('keep', 'Claim the artwork, including after expiry'))
-    .action(async (opts: Opening) => { transaction(await vault(opts, true).keep(opts)); });
-  batch(opening(write('sell-back', 'Take each displayed $RARE offer and return the artwork')))
-    .action(async (opts: Opening & Batch) => {
-      const client = vault(opts, true);
-      transaction(opts.quantity === 1n ? await client.sellBack(opts) : await client.sellBackBatch(opts));
+  reservation(read('recover-claim', 'Recover a claim’s opening range and refund from its receipt'))
+    .requiredOption('--tx-hash <hash>', 'original claim transaction')
+    .action(async (opts: Target & { reservationId: bigint; txHash: `0x${string}` }) => {
+      transaction(await vault(opts).recoverClaim(opts));
+    });
+  write('decide', 'Keep or sell up to 50 distinct openings in one transaction')
+    .option('--keep <ids>', 'comma-separated opening IDs, including expired keeps', ids, [])
+    .option('--sell <ids>', 'comma-separated opening IDs with live offers', ids, [])
+    .action(async (opts: Target & { keep: bigint[]; sell: bigint[] }) => {
+      transaction(await vault(opts, true).decide({ contract: opts.contract, keepIds: opts.keep, sellIds: opts.sell }));
     });
   opening(write('expire', 'Release an expired offer, preserving the collector’s keep'))
     .action(async (opts: Opening) => { transaction(await vault(opts, true).expire(opts)); });
@@ -228,10 +233,18 @@ export function packsCommand(): Command {
     .action(async (opts: Opening & { payment?: `0x${string}` }) => {
       outputJson(await vault(opts).progress({ contract: opts.contract, openingId: String(opts.openingId), payment: opts.payment }));
     });
-  api(read('market', 'Read live repack odds, prices and offers without requesting a quote'))
+  api(read('market', 'Preview price, odds, offers and wallet remainder without a quote'))
     .option('--drop-id <id>', 'omit for the global market', value => toPositiveInteger(value, '--drop-id'), 0n)
-    .action(async (opts: Drop) => {
-      outputJson(await vault(opts).market({ contract: opts.contract, dropId: String(opts.dropId) }));
+    .option('--auction', 'preview a primary reservation')
+    .option('--quantity <count>', 'reservation units', value => toPositiveInteger(value, '--quantity'), 1n)
+    .addOption(new Option('--input <token>', 'payment currency').choices(['RARE', 'ETH', 'USDC']).default('RARE'))
+    .option('--credit <amount>', 'apply your own $RARE credits in base units')
+    .option('--payer <address>', 'required to preview credit', value => parseAddress(value, '--payer'))
+    .action(async (opts: Drop & { auction?: boolean; quantity: bigint; input: Preview['input']; credit?: string; payer?: Address }) => {
+      outputJson(await vault(opts).market({
+        contract: opts.contract, dropId: String(opts.dropId), auction: opts.auction, quantity: String(opts.quantity),
+        input: opts.input, credit: opts.credit, payer: opts.payer,
+      }));
     });
   read('inventory', 'Audit physical on-chain custody. Use market for live odds')
     .option('--drop-id <id>', 'omit for global stock', value => toPositiveInteger(value, '--drop-id'), 0n)

@@ -36,11 +36,13 @@ describe('Sepolia Packs CLI', () => {
         [['ledger', '--chain-id', '1'], 'only available on Sepolia'],
         [['buy', ...target, '--quote', 'missing.json', '--relay'], 'requires --yes'],
         [['approve', ...target, '--quote', 'missing.json'], 'requires --yes'],
-        [['sell-back', ...target, '--opening-id', '1', '--quantity', '50'], 'requires --yes'],
+        [['decide', ...target, '--keep', '1', '--sell', '2,3'], 'requires --yes'],
         [['quote', ...target, '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'global', '--drop-id', '1'], 'Omit --drop-id'],
         [['quote', ...target, '--payer', payer, '--route', 'collection', '--drop-id', '1', '--quantity', '2'], 'quantity'],
         [['create-collection', ...target, '--name', 'Test', '--symbol', 'T', '--uris', 'missing.json'], 'requires --yes'],
+        [['market', ...target, '--quantity', '2'], 'quantity'],
+        [['market', ...target, '--credit', '1'], 'requires a payer'],
         [['launch', ...target, '--collection', payer, '--floor-price-rare', '100'], 'requires --yes'],
         [['claim', ...target, '--reservation-id', '1'], 'requires --yes'],
         [['claim', ...target, '--reservation-id', '1', '--yes'], 'Configure a Sepolia wallet'],
@@ -56,7 +58,7 @@ describe('Sepolia Packs CLI', () => {
     await withTempHome(async home => {
       const path = join(home, 'quote.json');
       const order = {
-        payer, recipient: payer, route: '1', dropId: '1', quantity: '1', input: zeroAddress,
+        payer, recipient: payer, credit: '0', route: '1', dropId: '1', quantity: '1', input: zeroAddress,
         amountIn: '100', minOut: '100', maxRare: '100', nonce: '0', maximum: '335', quoteSignature: `0x${  '11'.repeat(81)}`, terms: `0x${'1'.repeat(64)}`,
       };
       const quote = {

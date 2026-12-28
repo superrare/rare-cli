@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Address, Hex } from 'viem';
+import { setTimeout as delay } from 'node:timers/promises';
+import { packsAbi } from '@rareprotocol/rare-sdk/contracts';
+import type { Address, Hex, PublicClient } from 'viem';
 import { expect } from 'vitest';
 import { z } from 'zod';
 import { E2E_BATCH_BASE_URI } from './live-cli-fixture.js';
@@ -22,6 +24,7 @@ export const journal = z.object({
 
 export type Tx = { txHash: Hex; blockNumber: string };
 export type Runner = {
+  contract: Address;
   done: (step: string) => boolean;
   read: <T>(action: string, ...args: string[]) => Promise<T>;
   snapshot: <T>(step: string, read: () => Promise<T>) => Promise<T>;
@@ -66,6 +69,7 @@ export async function resume(path: string, contract: Address, identity: string, 
     });
   }
   return {
+    contract,
     read: <T>(name: string, ...args: string[]): Promise<T> => action<T>(buyer, name, ...args),
     done: (step: string): boolean => state.completed[step] !== undefined, snapshot, send,
   };
@@ -97,12 +101,52 @@ export async function launch(
   return { ...sale, collection };
 }
 
+type Settlement = Tx & { sold: string; collection: Address; clearingPrice: string; gross: string; reserve: string };
+
+// Start at the paid order block so a settlement mined before a restart is recovered too.
+export function awaitSettlement(
+  runner: Runner, rpc: PublicClient, step: string, dropId: string, purchase: Tx,
+): Promise<Settlement> {
+  return runner.snapshot(step, async () => {
+    const deadline = Date.now() + 120_000;
+    let fromBlock = BigInt(purchase.blockNumber);
+    do {
+      const head = await rpc.getBlockNumber();
+      while (fromBlock < head) {
+        const toBlock = fromBlock + 9n < head ? fromBlock + 9n : head - 1n;
+        const [event] = await rpc.getContractEvents({
+          address: runner.contract, abi: packsAbi, eventName: 'Settled', args: { dropId: BigInt(dropId) },
+          fromBlock, toBlock, strict: true,
+        });
+        if (event) {
+          const { collection, clearingPrice, sold, gross, reserve } = event.args;
+          const receipt = await rpc.getTransactionReceipt({ hash: event.transactionHash });
+          expect(receipt.status).toBe('success');
+          expect(receipt.blockHash).toBe(event.blockHash);
+          return {
+            txHash: event.transactionHash, blockNumber: String(event.blockNumber), collection, sold: String(sold),
+            clearingPrice: String(clearingPrice), gross: String(gross), reserve: String(reserve),
+          };
+        }
+        fromBlock = toBlock + 1n;
+      }
+      await delay(3000);
+    } while (Date.now() < deadline);
+    throw new Error(`No confirmed automatic settlement for auction ${dropId}. Resume the journal after Pipelines recovers.`);
+  });
+}
+
+export function rangeIds(first: bigint, count: number): string {
+  return Array.from({ length: count }, (_, index) => String(first + BigInt(index))).join(',');
+}
+
 export async function claimHundred(
   runner: Runner, buyer: string, reservation: string, refund: bigint,
 ): Promise<Claimed> {
   const args = ['--reservation-id', reservation];
   const claim = await runner.send<Claimed>(`claim-${reservation}`, buyer, 'claim', ...args);
   expect(claim).toMatchObject({ quantity: '100', refund: String(refund) });
+  expect(await runner.read('recover-claim', ...args, '--tx-hash', claim.txHash)).toEqual(claim);
   expect(BigInt(claim.openingId)).toBeGreaterThan(0n);
   expect(await runner.read('reservation', ...args)).toMatchObject({ claimed: true, requested: '100' });
   return claim;
@@ -116,10 +160,10 @@ export async function returnHundred(runner: Runner, buyer: string, claim: Claime
     runner.read<{ offer: string }>('opening', '--opening-id', last, '--wait'),
   );
   expect(await runner.read('status', '--drop-id', dropId)).toMatchObject({ pendingPrimary: '0', remaining: '0' });
-  const batch = (id: bigint): Promise<Tx & { events: { offer: string }[] }> => runner.send(
-    `sell-${id}`, buyer, 'sell-back', '--opening-id', String(id), '--quantity', '50',
+  const batch = (id: bigint): Promise<Tx & { sold: { offer: string }[] }> => runner.send(
+    `sell-${id}`, buyer, 'decide', '--sell', rangeIds(id, 50),
   );
-  const sales = [...(await batch(first)).events, ...(await batch(first + 50n)).events];
+  const sales = [...(await batch(first)).sold, ...(await batch(first + 50n)).sold];
   expect(sales).toHaveLength(100);
   expect(sales[99]?.offer).toBe(result.offer);
   return sales.reduce((total, next) => total + BigInt(next.offer), 0n);

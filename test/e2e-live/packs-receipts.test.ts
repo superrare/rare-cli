@@ -51,6 +51,10 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL || !process.env.PACKS_RPC_URL)(
     const { id, payer, due } = parseEventLogs({
       abi: packsAbi, logs: (await receipt('reserve')).logs, eventName: 'Purchased',
     })[0]!.args;
+    expect(payer).not.toBe(artist);
+    const mixed = await receipt('mixed');
+    expect(parseEventLogs({ abi: packsAbi, logs: mixed.logs, eventName: 'Kept' })).toHaveLength(1);
+    expect(parseEventLogs({ abi: packsAbi, logs: mixed.logs, eventName: 'SoldBack' })).toHaveLength(1);
     const claim = await receipt(`claim-${id}`);
     const queued = { blockNumber: claim.blockNumber };
     const events = parseEventLogs({ abi: packsAbi, logs: claim.logs, eventName: 'Committed' });
@@ -58,15 +62,15 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL || !process.env.PACKS_RPC_URL)(
     const first = events[0]!.args.openingId;
     expect(events.map(e => e.args.openingId)).toEqual(Array.from({ length: 100 }, (_, i) => first + BigInt(i)));
     expect(parseEventLogs({ abi: packsAbi, logs: claim.logs, eventName: 'Claimed' }).map(e => e.args)).toEqual([
-      { reservationId: id, payer, quantity: 100n, refund: due - 100n * sale.clearingPrice },
+      { reservationId: id, recipient: artist, quantity: 100n, refund: due - 100n * sale.clearingPrice },
     ]);
     expect(await vault.read.getReservation([id], queued)).toMatchObject({ claimed: true, requested: 100n });
     expect(await vault.read.pendingPrimary([dropId], queued)).toBe(100n);
-    expect(await vault.read.locked(queued)).toBe(await vault.read.locked(settled));
-    expect(await vault.read.locked(queued)).toBeGreaterThanOrEqual(80n * sale.clearingPrice);
+    expect(await vault.read.locked(queued)).toBe(80n * sale.clearingPrice);
+
     for (const event of [events[0]!, events[99]!]) {
       expect(await vault.read.getOpening([event.args.openingId], queued)).toMatchObject({
-        status: 1, commitment: event.args.digest, price: sale.clearingPrice, locked: 0n, collector: payer, dropId,
+        status: 1, commitment: event.args.digest, price: sale.clearingPrice, locked: 0n, collector: artist, dropId,
       });
     }
 
@@ -98,6 +102,11 @@ it.skipIf(!process.env.PACKS_CONTINUOUS_JOURNAL || !process.env.PACKS_RPC_URL)(
       for (const [name, route, status] of [['collection', 1n, 3], ['global', 2n, 4]] as const) {
         const paid = await receipt(name);
         const { args } = parseEventLogs({ abi: packsAbi, logs: paid.logs, eventName: 'Purchased' })[0]!;
+        if (name === 'collection') {
+          const before = await vault.read.credits([payer], { blockNumber: paid.blockNumber - 1n });
+          const after = await vault.read.credits([payer], { blockNumber: paid.blockNumber });
+          expect(before - after).toBe(10n ** 12n);
+        }
         const opening = await vault.read.getOpening([args.id], { blockNumber: paid.blockNumber });
         expect(opening).toMatchObject({ status: 1, route, collector: payer });
         expect(opening.locked).toBeGreaterThan(0n);

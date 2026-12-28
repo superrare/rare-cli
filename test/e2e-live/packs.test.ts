@@ -8,10 +8,9 @@ import { sepolia } from 'viem/chains';
 import { expect, it } from 'vitest';
 import { parseAddress, parsePrivateKey, requireInput } from '../../src/input-core.js';
 import { withTempHome } from '../helpers/cli.js';
-import { claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
+import { awaitSettlement, rangeIds, claimHundred, configure, launch, resume, returnHundred, type Tx } from './helpers/packs.js';
 
 type Purchase = Tx & { id: string; due: string; change: string };
-type Settlement = Tx & { collection: Address; clearingPrice: string; gross: string };
 type Reveal = { dropId: string; tokenId: string; tier: string; offer: string; openingId: string };
 type Inventory = {
   works: { dropId: string; tokenId: string; primary: string; stock: string; originalOffer: string }[];
@@ -89,7 +88,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const old = ['--drop-id', failed.dropId];
     const gift = await buy('gift', 'reserve', 'RARE', ...old, '--recipient', artist, '--max-rare', String(5n * floor));
     while ((await rpc.getBlock()).timestamp < BigInt(failed.startsAt) + BigInt(start.duration)) await delay(5000);
-    expect(await send('settle-failed', buyer, 'settle', ...old)).toMatchObject({
+    expect(await awaitSettlement(runner, rpc, 'settle-failed', failed.dropId, gift)).toMatchObject({
       sold: '0', gross: '0', reserve: '0', collection: failed.collection,
     });
     expect(await snapshot('ready-again', () => read('collection', '--collection', failed.collection))).toMatchObject({ state: 0 });
@@ -99,8 +98,8 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const a = { ...relaunched, collection: failed.collection };
     expect(a.dropId).not.toBe(failed.dropId);
     const dropA = ['--drop-id', a.dropId];
-    // The old payer can still claim the refund even though the gift named a different recipient.
-    const refund = await send('refund-gift', buyer, 'claim', '--reservation-id', gift.id);
+    // The recipient can claim the old refund independently of the payer after relaunch.
+    const refund = await send('refund-gift', seller, 'claim', '--reservation-id', gift.id);
     expect(refund).toMatchObject({ openingId: '0', quantity: '0', refund: gift.due });
     expect(await read('reservation', '--reservation-id', gift.id)).toMatchObject({
       claimed: true, requested: '0', payer: collector, recipient: artist,
@@ -109,7 +108,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const b = await launch(runner, seller, artist, 'B', 2n * floor, 1);
     const dropB = ['--drop-id', b.dropId];
     const full = await buy('full', 'reserve', 'RARE', ...dropB, '--quantity', '100', '--max-rare', String(1000n * floor));
-    const second = await send<Settlement>('settle-B', seller, 'settle', ...dropB);
+    const second = await awaitSettlement(runner, rpc, 'settle-B', b.dropId, full);
     expect(BigInt(second.clearingPrice)).toBeGreaterThan(floor);
     expect(second.collection).toBe(b.collection);
     const claimB = await claimHundred(runner, buyer, full.id, BigInt(full.due) - BigInt(second.gross));
@@ -119,13 +118,13 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       const args = ['--opening-id', String(id)];
       const tx = await snapshot(`reveal-${choice}`, () => read<Reveal>('opening', ...args, '--wait'));
       expect(tx.offer).toBe(String(BigInt(second.clearingPrice) * [55n, 100n, 275n, 1000n][Number(tx.tier)]! / 100n));
-      await send(choice, buyer, choice, ...args);
+      await send(choice, buyer, 'decide', choice === 'keep' ? '--keep' : '--sell', String(id));
       return tx;
     }
     const kept = await primary('keep');
     await primary('sell-back');
     while ((await rpc.getBlock()).timestamp < BigInt(a.startsAt) + BigInt(start.duration)) await delay(5000);
-    const first = await send<Settlement>('settle-A', seller, 'settle', ...dropA);
+    const first = await awaitSettlement(runner, rpc, 'settle-A', a.dropId, partial);
     expect(first).toMatchObject({ sold: '100', clearingPrice: String(floor) });
     expect(first.collection).not.toBe(second.collection);
     expect(first.collection).toBe(a.collection);
@@ -152,7 +151,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       const work = inventory.works.find(w => w.dropId === draw.dropId && w.tokenId === draw.tokenId);
       expect(work).toBeDefined();
       expect(draw.offer).toBe(BigInt(work!.originalOffer) > BigInt(accepted.maximum) ? accepted.maximum : work!.originalOffer);
-      await send(`choose-${route}`, buyer, single ? 'sell-back' : 'keep', ...args);
+      await send(`choose-${route}`, buyer, 'decide', single ? '--sell' : '--keep', tx.id);
       return { tx, draw };
     }
     const collection = await repack('collection', before);
@@ -161,7 +160,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     // Close the other 98 confirmed offers, leaving no primary liabilities at the end.
     const unsold = BigInt(claimB.openingId) + 2n;
     for (const [offset, count] of [[0n, '50'], [50n, '48']] as const) {
-      await send(`sell-B-${offset}`, buyer, 'sell-back', '--opening-id', String(unsold + offset), '--quantity', count);
+      await send(`sell-B-${offset}`, buyer, 'decide', '--sell', rangeIds(unsold + offset, Number(count)));
     }
     const final = await stock();
     expect(final.available).toBe('198');
@@ -190,13 +189,13 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
     const artistDue = gross.reduce((a, p) => a + p / 10n, 0n);
     const fees = gross.reduce((a, p) => a + p / 20n, 0n);
     const buybacks = 80n * (floor + BigInt(second.clearingPrice)) - BigInt(kept.offer) + BigInt(collection.draw.offer);
-    const collectorDue = sum([gift.due, claimA.refund, claimB.refund]) + buybacks;
+    const collectorDue = sum([claimA.refund, claimB.refund]) + buybacks;
     const free = gross.reduce((total, p) => total + p, BigInt(start.freeCash)) - artistDue - fees - buybacks;
-    for (const [home, account, expected] of [[seller, artist, artistDue], [buyer, collector, collectorDue]] as const) {
+    for (const [home, account, expected] of [[seller, artist, artistDue + BigInt(gift.due)], [buyer, collector, collectorDue]] as const) {
       expect(await send(`withdraw-${account}`, home, 'withdraw')).toMatchObject({ amount: String(expected) });
       expect(await read('credits', '--account', account)).toEqual({ creditsRare: '0' });
     }
-    expect(await balance(artist)).toBe(BigInt(initial.artist) + artistDue);
+    expect(await balance(artist)).toBe(BigInt(initial.artist) + artistDue + BigInt(gift.due));
     const change = sum([partial.change, full.change, collection.tx.change, global.tx.change]);
     expect(await balance(collector)).toBe(BigInt(initial.collector) - sum([gift.due, full.due]) + change + collectorDue);
     expect(await balance(collector, start.usdc)).toBe(BigInt(initial.usdc) - 100000n);
