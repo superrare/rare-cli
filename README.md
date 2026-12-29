@@ -105,6 +105,83 @@ Supported chains: `mainnet`, `sepolia`, `base`, `base-sepolia`
 
 Feature deployment varies by chain. Batch listing, batch offer, batch auction, RareMinter release, Liquid Edition, and swap flows are currently available on `mainnet` and `sepolia`.
 
+### Sepolia Packs
+
+Use a dedicated Sepolia wallet and configure the default chain as Sepolia. Set `$API` to the Rare API base URL serving `/v1/packs`. An existing `RARE_API_BASE_URL` takes precedence.
+
+The CLI defaults to the Sepolia vault registered in the SDK. Pass `--contract` only for another Sepolia deployment with a matching API.
+
+```sh
+rare packs ledger --chain sepolia
+```
+
+Use integer base units for amounts. $RARE uses 18 decimals, USDC uses 6, and ETH inputs use wei. ETH and USDC swap into $RARE during purchase. Direct $RARE payments skip routing. The payer receives excess swap output immediately. All refunds and offers are in $RARE, whose USD value can change.
+
+#### Artist
+
+Place four arrays of distinct metadata URIs in `works.json`, ordered Common, Uncommon, Rare and Super Rare. Each Super Rare adds 100 units of maximum supply. For example, a 200-unit auction might use `[["ipfs://…/1"],["ipfs://…/2"],["ipfs://…/3"],["ipfs://…/4","ipfs://…/5"]]`.
+
+```sh
+rare packs plan --tier-counts 1,1,1,2 --floor-price-rare 1000000000000000 \
+  --reserved 101 --deposited-rare 505000000000000000
+rare packs create-collection --name "Editions" --symbol ED --uris works.json --yes
+# Set COLLECTION to the collection address returned above.
+rare packs collection --collection "$COLLECTION"
+rare packs launch --collection "$COLLECTION" --floor-price-rare 1000000000000000 --yes
+# Set DROP to the returned dropId.
+rare packs status --drop-id "$DROP"
+```
+
+Creation fixes the artwork and artist in a new empty ERC-1155. Only the artist can launch it. The collection progresses from Ready (0) to Locked (1). Settlement mints complete hundreds into the vault and seals the collection (2). Under 100 reservations, settlement closes the auction and returns the same empty collection to Ready. The artist can relaunch it while recipients still claim refunds from the old auction. Any artist can sell on Ethereum Sepolia. The Ethereum mainnet policy requires SuperRare approval. Packs is available on Sepolia only. Primary and repack sales each pay the original artist 10% and SuperRare 5%. External royalties of 10% never stack on a Packs sale or sellback.
+
+`plan` works offline. Add `--api-base-url "$API"` to cross-check the API calculation. Here 101 deposits total 0.505 $RARE. At expiry 100 fill at 0.001 $RARE. Refunds total 0.405 $RARE and the primary offers lock 0.08 $RARE.
+
+#### Collector
+
+Save the quote in a trusted file, review it, then use that same file for approval and purchase. `--max-rare` sets the **total reservation deposit**, divisible by quantity. The order binds the payer, recipient, currency, exact input, minimum output, deposit or price, route, terms, nonce, vault, chain and deadline. The `review` section shows the human-readable amounts. Verify `order.amountIn`, `order.maxRare`, `order.minOut`, `change`, `priceImpactBps`, `order.deadline` (Unix seconds), `refundTerms`, `odds` and `windowSeconds`. Primary offers are estimates until clearing. Repacks lock their maximum offer when paid.
+
+```sh
+rare --json packs quote --api-base-url "$API" --payer "$PAYER" \
+  --route reserve --drop-id "$DROP" --quantity 101 --input RARE \
+  --max-rare 505000000000000000 > order.json
+cat order.json
+rare packs approve --quote order.json --yes
+rare packs buy --quote order.json --yes
+```
+
+Use `--recipient` for a separate collector who receives the artwork, swap change and all refunds, including on a fully refunded gift. For your own purchases, check `rare packs credits --account "$PAYER"` and preview a reservation with `rare packs market --api-base-url "$API" --auction --drop-id "$DROP" --quantity 101 --payer "$PAYER" --credit 1000000000000`. Apply the same `--credit` in the quote. The review shows credit applied, wallet input and total. Bind `--max-rare` to the preview’s total for a descending auction. A fully credit-funded order uses RARE and skips approval.
+
+For USDC or ETH, switch `--input` and optionally set an exact `--amount-in`. Otherwise the API estimates an input. For ETH, skip approval and submit the payable `buy` directly. The payer wallet submits every purchase and pays gas, even with full credit. Approval alone authorizes no draw. A stale quote requires a new review. If a submission times out, check the receipt and payer nonce before retrying.
+
+Pipelines settles funded auctions at sellout or expiry. Anyone can use `rare packs settle --drop-id "$DROP" --yes` as a fallback. Set `RESERVATION` to the purchase result’s `id`. The recipient runs `claim` to request all filled draws and receive any refund. Only the recipient can claim a refund-only reservation. Pipelines automatically sponsors allocation once the claim block has a successor.
+
+```sh
+rare packs claim --reservation-id "$RESERVATION" --yes
+rare packs reservation --reservation-id "$RESERVATION"
+# Set OPENING to the returned openingId and TX_HASH to the claim transaction hash.
+rare packs progress --api-base-url "$API" --opening-id "$OPENING" --payment "$TX_HASH"
+rare packs opening --opening-id "$OPENING" --wait
+rare packs decide --keep "$OPENING" --yes
+```
+
+Save each claim response or recover it with `rare packs recover-claim --reservation-id "$RESERVATION" --tx-hash "$TX_HASH"`. Its `quantity` consecutive IDs start at `openingId` (zero for a full refund). A transaction requests up to 600 draws. For larger orders, check `reservation` and repeat `claim` with the same ID until `claimed` is true. The `requested` count is cumulative and the refund is credited once.
+
+Use `rare packs decide --keep 1,3 --sell 2 --yes` to mix up to 50 distinct opening IDs in one confirmation. Omit either flag for a single action. The sale credits the displayed $RARE offer. Other openings stay untouched. Unauthorized decisions, duplicate IDs and expired sales revert the entire selection. Pipelines releases expired locks automatically. Anyone can call `expire` as a fallback and the collector can still keep the artwork. If sponsorship stops, resume by ID after operator recovery. SuperRare controls pricing, selection and timing.
+
+#### RePacks and balances
+
+Use the same quote, approve and buy steps with `--route collection --drop-id "$DROP"` or `--route global`. Omit the reservation deposit and quantity. The purchase result’s `id` is already an opening ID. Read it with `opening --wait` and make one decision. The routes share returned copies. Run `rare packs market --api-base-url "$API"` for live odds. Add `--drop-id` for a specific collection. Use `inventory` for physical custody only. Browsing and unsigned or unused quotes consume no capacity. Repack signatures last 48 seconds. Only a successful purchase reserves inventory and collateral. Refresh after a capacity conflict. The accepted order fixes the price and payout cap. Odds change at assignment. Only a confirmed sellback restores a copy. Progress hides artwork until a matching settlement has a successor block.
+
+The ledger shows the operator, repackCount and openingCount. Every primary entitlement can open immediately. Paid repacks reserve one eligible copy and their maximum payout until allocation.
+
+For a dedicated pilot with a test artist, returned inventory on drop 1, no pending claims or locks and at least 0.000001 $RARE of collector credit, set `PACKS_CONTINUOUS_JOURNAL` to a new private path and use `npx vitest run test/e2e-live/packs-continuous.test.ts --config vitest.config.ts` with the test keys and service URLs below. The test buys 101 units in USDC for a separate recipient, applies collector credit to a collection repack, buys an ETH global repack, submits a mixed decision, verifies automatic settlement and claim recovery, then withdraws all credits for both dedicated wallets. Enable the Sepolia event-ingestion and Pipelines subscriptions. Check chain receipts before resolving any pending journal step.
+
+After the run, use `PACKS_RPC_URL` with archive access and the completed `PACKS_CONTINUOUS_JOURNAL` to run `npx vitest run test/e2e-live/packs-receipts.test.ts --config vitest.config.ts` without a signer. This checks the collection lifecycle, all 100 draw requests in one claim, historical locks, returned copies, both paid repack routes and the final balance.
+
+Configure the primary Postgres database, event-ingestion and Pipelines as described in rare-api, then run `npm run test:packs:e2e` on a dedicated fresh deployment with the same vault registered in the test API chain configuration. Set `PACKS_TEST_VAULT`, `PACKS_API_URL`, `PACKS_RPC_URL`, a new local `PACKS_JOURNAL` path outside version control and two distinct 0x-prefixed test keys in `PACKS_ARTIST_KEY` and `PACKS_COLLECTOR_KEY`. Use a separate treasury. Fund both wallets for gas, plus 1.005 $RARE, 0.1 USDC and 0.00004 ETH for collector payments. This test uses the deployed Sepolia swap route. It expects sufficient liquidity for excess RARE output.
+
+The test creates two collections, relaunches the first after an undersubscribed auction, claims the old refund, reserves 101 of 200 and 100 of 100, claims refunds, keeps and sells editions, returns all 100 copies from the first drop, buys both repack routes and reconciles token balances, shares, locks and withdrawals. Rerun with the same journal and wallets to reuse confirmed steps. If a write is marked pending, reconcile its receipt and CLI output before editing the journal. Never clear an uncertain payment just to retry.
+
 ### Account authentication and profile
 
 Account login is independent of the configured wallet used for transactions. Login never generates a wallet or changes transaction keys. Account and authentication requests share one Rare API base, defaulting to `https://api.superrare.com`; authentication uses its `/auth/v2` route.

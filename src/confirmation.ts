@@ -7,6 +7,15 @@ export type ConfirmationOptions = {
 export type ConfirmationDecision = 'skip' | 'prompt' | 'reject-json' | 'reject-non-interactive';
 
 const confirmationRequiredCommands = new Set([
+  'rare packs approve',
+  'rare packs create-collection',
+  'rare packs launch',
+  'rare packs buy',
+  'rare packs settle',
+  'rare packs claim',
+  'rare packs decide',
+  'rare packs expire',
+  'rare packs withdraw',
   'rare swap swap',
   'rare swap tokens',
   'rare cart listing create',

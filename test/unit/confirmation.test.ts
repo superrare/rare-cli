@@ -21,6 +21,15 @@ describe('confirmation policy', () => {
     })).toBe('reject-json');
   });
 
+  it('requires consent for each Packs lifecycle write and allows read-only inspection', () => {
+    for (const action of ['create-collection', 'launch', 'settle', 'claim']) {
+      expect(getConfirmationDecision({ ...confirmableCommand, commandPath: ['rare', 'packs', action] })).toBe('prompt');
+    }
+    for (const action of ['collection', 'reservation', 'opening']) {
+      expect(getConfirmationDecision({ ...confirmableCommand, commandPath: ['rare', 'packs', action] })).toBe('skip');
+    }
+  });
+
   it('skips confirmation when the command has explicit consent or is read-only', () => {
     expect(getConfirmationDecision({
       ...confirmableCommand,
