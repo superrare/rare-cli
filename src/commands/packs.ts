@@ -13,7 +13,7 @@ import { getActiveChain } from '../config.js';
 type Target = ChainOptions & { contract: Address; apiBaseUrl?: string };
 type Drop = Target & { dropId: bigint };
 type Opening = Target & { openingId: bigint };
-type Checkout = Target & { quote: string; relay?: boolean };
+type Checkout = Target & { quote: string };
 type Preview = Target & {
   payer: Address; recipient?: Address; route: 'reserve' | 'collection' | 'global';
   dropId?: bigint; quantity: bigint; input: 'ETH' | 'USDC' | 'RARE';
@@ -174,13 +174,10 @@ export function packsCommand(): Command {
       const { order } = vault(opts).parseQuote({ contract: opts.contract, quote: await jsonFile(opts.quote) });
       transaction(await vault(opts, true).approve({ contract: opts.contract, order }));
     });
-  api(checkout(write('buy', 'Commit a reviewed quote, attaching ETH for native purchases')))
-    .option('--relay', 'sign an ERC-20 order and submit via the API')
+  checkout(write('buy', 'Commit a reviewed quote from the payer wallet'))
     .action(async (opts: Checkout) => {
       const { order } = vault(opts).parseQuote({ contract: opts.contract, quote: await jsonFile(opts.quote) });
-      const client = vault(opts, true);
-      const request = { contract: opts.contract, order };
-      transaction(opts.relay ? await client.relay(request) : await client.buy(request));
+      transaction(await vault(opts, true).buy({ contract: opts.contract, order }));
     });
   drop(write('settle', 'Mint filled hundreds or unlock an unfunded collection'))
     .action(async (opts: Drop) => { transaction(await vault(opts, true).settle(opts)); });

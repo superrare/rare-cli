@@ -34,7 +34,8 @@ describe('Sepolia Packs CLI', () => {
       for (const [args, expected] of [
         [['quote', '--chain', 'sepolia', '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],
         [['ledger', '--chain-id', '1'], 'only available on Sepolia'],
-        [['buy', ...target, '--quote', 'missing.json', '--relay'], 'requires --yes'],
+        [['buy', ...target, '--quote', 'missing.json'], 'requires --yes'],
+        [['buy', ...target, '--quote', 'missing.json', '--relay'], 'unknown option'],
         [['approve', ...target, '--quote', 'missing.json'], 'requires --yes'],
         [['decide', ...target, '--keep', '1', '--sell', '2,3'], 'requires --yes'],
         [['quote', ...target, '--payer', payer, '--route', 'reserve'], 'requires --drop-id'],

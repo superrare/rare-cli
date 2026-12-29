@@ -73,7 +73,7 @@ it.skipIf(!process.env.PACKS_JOURNAL && process.env.npm_lifecycle_event !== 'tes
       const file = join(buyer, `${step}.json`);
       await writeFile(file, JSON.stringify(quote));
       if (input !== 'ETH') await send(`approve-${step}`, buyer, 'approve', '--quote', file);
-      const tx = await send<Purchase>(step, buyer, 'buy', '--quote', file, ...(input === 'USDC' ? ['--relay', ...api] : []));
+      const tx = await send<Purchase>(step, buyer, 'buy', '--quote', file);
       expect(tx.due).toBe(quote.order.maxRare);
       if (input === 'RARE') expect(tx.change).toBe('0');
       else expect(BigInt(tx.change)).toBeGreaterThan(0n);
